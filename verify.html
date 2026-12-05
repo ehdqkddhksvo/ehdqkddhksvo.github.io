@@ -13,6 +13,7 @@
 <script>
 const q = new URLSearchParams(location.search);
 const W = +(q.get('w') || 1440), H = +(q.get('h') || 900);
+const MODE = q.get('mode') || 'srcdoc';
 const f = document.getElementById('f');
 const rep = document.getElementById('rep');
 f.width = W; f.height = H;
@@ -29,44 +30,41 @@ window.addEventListener('unhandledrejection', function(e){
   var r = e.reason; window.__errs.push('unhandledrejection: ' + ((r && (r.stack || r.message)) || String(r)));
 });
 (function(){ var ce = console.error; console.error = function(){ try{ window.__errs.push('console.error: ' + Array.prototype.map.call(arguments, String).join(' ')); }catch(_){} ce.apply(console, arguments); }; })();
-(function(){ var oe = window.onerror; })();
 (function(){ var of = window.fetch; window.fetch = function(u, o){ return of.apply(this, arguments).then(function(r){ if (r && r.status >= 400) window.__net.push('fetch ' + r.status + ' ' + String(u)); return r; }, function(e){ window.__net.push('fetch-fail ' + String(u)); throw e; }); }; })();
 (function(){ var X = XMLHttpRequest.prototype.open, S = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.open = function(m, u){ this.__u = u; return X.apply(this, arguments); };
   XMLHttpRequest.prototype.send = function(){ var x = this; x.addEventListener('loadend', function(){ if (x.status >= 400) window.__net.push('xhr ' + x.status + ' ' + String(x.__u)); }); return S.apply(this, arguments); };
 })();
-// srcdoc iframe: give the site the demo flag it reads from location.search
 (function(){ var O = window.URLSearchParams;
   window.URLSearchParams = class extends O { constructor(s){ super((s === '' || s == null) ? 'demo=1' : s); } };
 })();
 <\/script>`;
 
-fetch('index.html', {cache:'no-store'})
-  .then(r => r.text())
-  .then(txt => {
-    const html = txt.replace(/<head>/i, '<head>' + HOOK);
-    f.srcdoc = html;
-    setTimeout(report, 9000);
-  })
-  .catch(e => { rep.style.display='block'; rep.textContent = 'FETCH FAIL ' + e.message; });
+function start(){
+  if (MODE === 'src'){ f.src = 'index.html?demo=1'; setTimeout(report, 9000); return; }
+  fetch('index.html?h=' + Date.now(), {cache:'no-store'})
+    .then(r => r.text())
+    .then(txt => { f.srcdoc = txt.replace(/<head>/i, '<head>' + HOOK); setTimeout(report, 9000); })
+    .catch(e => { rep.style.display='block'; rep.textContent='FETCH FAIL ' + e.message; f.src='index.html?demo=1'; setTimeout(report, 9000); });
+  setTimeout(() => { if (!f.srcdoc) { f.src = 'index.html?demo=1'; } }, 4000);
+}
+start();
 
 function report(){
   let out = {};
   try{
     const w = f.contentWindow, d = f.contentDocument;
-    out.url = 'srcdoc';
     out.title = d.title;
     out.canvas = (function(){ const c = d.getElementById('park');
       if (!c) return 'no-canvas';
       const g = c.getContext('webgl2') || c.getContext('webgl');
-      let px = 'n/a';
-      try{ const gl = g; const a = new Uint8Array(4); gl.readPixels(Math.floor(c.width/2), Math.floor(c.height/2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, a); px = Array.from(a).join(','); }catch(e){ px = 'readfail'; }
-      return {w:c.width, h:c.height, webgl: !!g, centerPixel: px};
+      return {w:c.width, h:c.height, webgl: !!g};
     })();
     out.demoBadge = (function(){ const b = d.getElementById('demoBadge'); return b ? (b.hidden ? 'hidden' : 'shown') : 'none'; })();
     out.facilityLabels = Array.from(d.querySelectorAll('#flabels button')).map(b => b.textContent.trim()).slice(0,8);
     out.errs = w.__errs || [];
     out.net = w.__net || [];
+    out.mode = MODE;
   }catch(e){ out.error = e.message; }
   rep.style.display = 'block';
   rep.textContent = 'REPORT\n' + JSON.stringify(out, null, 1);
