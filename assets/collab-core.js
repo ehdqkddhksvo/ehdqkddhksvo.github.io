@@ -109,7 +109,7 @@ export const CHANNEL = {
   페페: { channel: '클럽하우스 회의실', autoWake: 'indirect', note: '' },
   코코볼: { channel: '클럽하우스 회의실', autoWake: 'indirect', note: '' },
   닷: { channel: '클럽하우스 회의실 @닷', autoWake: 'unverified', note: '자동 감지·실행·회신 미실증(Issue #5 dispatch.auto=false)' },
-  궁디: { channel: '클럽하우스 회의실 @궁디', autoWake: 'unverified', note: '수신 확인 연동 전(ackLinked:false)' }
+  궁디: { channel: '클럽하우스 회의실 @궁디', autoWake: 'unverified', note: 'v20 클럽하우스 멘션·수신 확인 정식 연동(ackLinked:true) · 자동 실행은 미실증' }
 };
 
 export function isAutoWake(name) {

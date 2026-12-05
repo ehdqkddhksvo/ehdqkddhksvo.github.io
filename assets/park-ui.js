@@ -14,9 +14,9 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=19';
-import { portraitFile } from './park12-horse.js?v=19';
-import * as CL from './collab.js?v=19';
+import * as D from './park-data.js?v=20';
+import { portraitFile } from './park12-horse.js?v=20';
+import * as CL from './collab.js?v=20';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
@@ -452,6 +452,8 @@ export class ParkUI {
     const active = document.activeElement;
     if (active && this.drawer.contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName)){
       this.needsRender = true;
+      /* v20: 입력 중에도 대화 목록은 갱신한다(폼·글자는 그대로). 최신글이 안 보이던 문제 해결. */
+      if (this.view.type === 'facility' && this.view.key === 'club' && this.updateChatOnly()) return;
       return;
     }
     this.render();
@@ -462,6 +464,8 @@ export class ParkUI {
     if (!this.view) return;
     this.closeReceipt();
     this.needsRender = false;
+    /* v20 카카오톡 스타일 레이아웃은 클럽하우스에서만(다른 카드는 그대로) */
+    this.drawer.classList.toggle('club-kakao', this.view.type === 'facility' && this.view.key === 'club');
     if (this.view.type === 'char') this.renderChar(this.view.key);
     else if (this.view.key === 'course') this.renderCourse();
     else if (this.view.key === 'stable') this.renderStable();
@@ -655,7 +659,7 @@ export class ParkUI {
       <div class="mpick-head"><b>호출 대상</b><span>${count ? count + '명 선택' : '선택 없음'}</span></div>
       <div class="mpick-chips">${chip('전체', '전체')}${D.MENTION_ROSTER.map(c => chip(c.name, c.name, c.ackLinked !== false)).join('')}</div>
       <div class="mpick-sum">${prefix ? `본문에 <code>${esc(prefix.trim())}</code> 삽입` : '대상을 고르면 본문에 @멘션이 들어갑니다'}</div>
-      <p class="mpick-note">선택은 <b>멘션만 삽입</b>합니다 · 자동 실행 아님 · 연동 전 비서는 <b>확인 불가</b></p>
+      <p class="mpick-note">선택은 <b>멘션만 삽입</b>합니다 · 자동 실행 아님</p>
     </div>`;
   }
 
@@ -752,7 +756,7 @@ export class ParkUI {
     el.innerHTML = `<div class="rp-card" role="dialog" aria-label="수신 확인 상세">
       <div class="rp-head"><div><b>수신 확인 <span>${r.confirmed}/${r.total}</span></b><em>${r.work ? '업무 메시지 · 연결된 task 상태 반영' : '일반 대화 · 읽음만 집계'}</em></div><button type="button" class="rp-close" data-receipt-close aria-label="닫기">×</button></div>
       <div class="rp-list">${r.rows.map(row).join('')}</div>
-      <p class="rp-foot">비서가 실제 처리하며 남긴 수신 이벤트만 집계합니다. check.sh 폴링·접속 상태로 추정하지 않으며, 연동 전 비서는 확인 불가입니다.</p>
+      <p class="rp-foot">비서가 실제 처리하며 남긴 수신 이벤트만 집계합니다. check.sh 폴링·접속 상태로 추정하지 않으며, 수신 연동이 없는 비서는 확인 불가입니다.</p>
     </div>`;
     el.classList.add('on');
     this._receiptOpen = id;
@@ -781,17 +785,37 @@ export class ParkUI {
     this._receiptOpen = null;
   }
 
+  /* ═══════════════════════════════════════════════════════════
+     v20 — 클럽하우스 카카오톡 스타일
+     · 최신글이 아래, ‘이전 메시지 더 보기’는 목록 맨 위(스크롤과 함께 올라간다).
+     · 입력창은 드로어 바닥에 고정(flex footer) — 스크롤해서 내려갈 필요가 없다.
+     · 열 때·새 메시지 수신 시 자동 최하단. 단, 사용자가 위로 올려 과거 글을 읽는 중이면
+       강제로 튀지 않고 그 자리를 지킨 뒤 ‘새 메시지 ↓’ 알약만 띄운다.
+     ═══════════════════════════════════════════════════════════ */
   renderClub(){
     this.setHead('CLUBHOUSE', '클럽하우스');
+    this.drawer.classList.add('club-kakao');
     const all = D.messagesView();
     this._msgById = new Map(all.map(m => [m.id, m]));
     const msgs = all.slice(-Math.max(60, this.msgLimit));
     const win = D.messageWindow ? D.messageWindow() : null;
+    const prev = this.bodyEl.querySelector('.chat');
+    const stick = this._chatStick !== false;      /* 처음 열면 true — 최신글을 본다 */
+    const gap = prev ? Math.max(0, prev.scrollHeight - prev.scrollTop - prev.clientHeight) : 0;
+    const fresh = this._countFresh(msgs);
     this.bodyEl.innerHTML = `
-      ${CL.collabStripHtml()}
-      <p class="p-desc">회의실입니다. 아래에서 호출할 비서를 고르면 본문에 <b>@전체</b> 또는 <b>@이름</b>이 들어갑니다. 사진은 Ctrl+V로 붙여넣고, 메시지의 ‘답장’으로 원문을 인용할 수 있습니다.</p>
-      ${win && win.hasMore ? `<div class="morewrap"><button type="button" class="moremsgs" data-more-msgs>이전 메시지 더 보기 <em>(최근 ${win.loaded}건 표시 중)</em></button></div>` : ''}
-      <div class="chat">${msgs.map(m => this.msgRow(m)).join('') || '<div class="empty">아직 메시지가 없습니다.</div>'}</div>
+      <div class="chatwrap">
+        <div class="chat" data-chat role="log" aria-live="polite" aria-label="회의실 대화">
+          <div class="chat-top">
+            ${CL.collabStripHtml()}
+            <p class="p-desc">회의실입니다. 아래에서 호출할 비서를 고르면 본문에 <b>@전체</b> 또는 <b>@이름</b>이 들어갑니다. 사진은 Ctrl+V로 붙여넣고, 메시지의 ‘답장’으로 원문을 인용할 수 있습니다.</p>
+            ${win && win.hasMore ? `<div class="morewrap"><button type="button" class="moremsgs" data-more-msgs>이전 메시지 더 보기 <em>(최근 ${win.loaded}건 표시 중)</em></button></div>` : ''}
+          </div>
+          ${msgs.map(m => this.msgRow(m)).join('') || '<div class="empty">아직 메시지가 없습니다.</div>'}
+        </div>
+        <button type="button" class="newpill" data-jump-new hidden>새 메시지 ↓</button>
+      </div>
+      ${this.footer()}
       <form class="compose chat-compose" data-form="chat">
         ${this.replyBar()}
         ${this.mentionHtml()}
@@ -803,10 +827,79 @@ export class ParkUI {
         </div>
         <textarea name="text" rows="2" placeholder="회의실에 메시지 · 지시를 남기세요 (대상 선택 시 @멘션 자동 삽입 · 사진은 Ctrl+V)" data-compose></textarea>
         <p class="atthint">${ATT_HINT}</p>
-      </form>
-      ${this.footer()}`;
+      </form>`;
     const chat = this.bodyEl.querySelector('.chat');
-    if (chat) chat.scrollTop = chat.scrollHeight;
+    this._bindChat(chat);
+    this._stickChat(chat, stick, gap);
+    this._noteLastMsg(msgs);
+    this._syncNewPill(fresh, stick);
+  }
+
+  /* 새로 도착한 메시지 수(마지막으로 그린 시각 이후) — 알약 문구용 */
+  _countFresh(msgs){
+    const since = this._lastMsgAt || 0;
+    if (!since) return 0;
+    return (msgs || []).filter(m => (m.at || 0) > since).length;
+  }
+  _noteLastMsg(msgs){
+    const last = msgs && msgs.length ? msgs[msgs.length - 1] : null;
+    if (last && (last.at || 0) > (this._lastMsgAt || 0)) this._lastMsgAt = last.at || 0;
+  }
+  _bindChat(chat){
+    if (!chat || chat.dataset.bound === '1') return;
+    chat.dataset.bound = '1';
+    /* 위로 올려 읽는 중이면 따라가지 않는다 — 바닥에서 56px 안쪽이면 ‘최신글 보는 중’ */
+    chat.addEventListener('scroll', () => {
+      const gap = chat.scrollHeight - chat.scrollTop - chat.clientHeight;
+      this._chatStick = gap < 56;
+      if (this._chatStick) this._syncNewPill(0, true);
+    }, { passive: true });
+  }
+  /* 최하단 고정 + 높이가 늦게 늘어나는 첨부 이미지 보정 */
+  _stickChat(chat, stick, gap = 0){
+    if (!chat) return;
+    if (stick) this._chatStick = true;
+    const go = () => {
+      if (!chat.isConnected) return;
+      if (this._chatStick !== false) chat.scrollTop = chat.scrollHeight;
+      else chat.scrollTop = Math.max(0, chat.scrollHeight - chat.clientHeight - gap);
+    };
+    go();
+    requestAnimationFrame(go);
+    chat.querySelectorAll('img').forEach(img => {
+      if (img.complete) return;
+      img.addEventListener('load', () => { if (this._chatStick !== false) chat.scrollTop = chat.scrollHeight; }, { once: true });
+    });
+  }
+  _syncNewPill(count, stick){
+    const pill = this.bodyEl.querySelector('[data-jump-new]');
+    if (!pill) return;
+    if (stick !== false || !count){ pill.hidden = true; return; }
+    pill.hidden = false;
+    pill.textContent = '새 메시지 ' + count + '건 · 아래로 ↓';
+  }
+  /* 입력 중(포커스가 입력창)일 때 — 폼·글자는 그대로 두고 대화 목록만 갱신한다.
+     답장·새 메시지가 와도 입력하던 글이 사라지지 않고, 최신글도 화면에 들어온다. */
+  updateChatOnly(){
+    const chat = this.bodyEl.querySelector('.chat');
+    if (!chat) return false;
+    const all = D.messagesView();
+    this._msgById = new Map(all.map(m => [m.id, m]));
+    const msgs = all.slice(-Math.max(60, this.msgLimit));
+    const stick = this._chatStick !== false;
+    const gap = Math.max(0, chat.scrollHeight - chat.scrollTop - chat.clientHeight);
+    const fresh = this._countFresh(msgs);
+    const topEl = chat.querySelector('.chat-top');
+    const top = topEl ? topEl.outerHTML : '';
+    chat.innerHTML = top + (msgs.map(m => this.msgRow(m)).join('') || '<div class="empty">아직 메시지가 없습니다.</div>');
+    this._bindChat(chat);
+    this._stickChat(chat, stick, gap);
+    this._noteLastMsg(msgs);
+    this._syncNewPill(fresh, stick);
+    const more = chat.querySelector('[data-more-msgs]');
+    const win = D.messageWindow ? D.messageWindow() : null;
+    if (more && win && !win.hasMore) more.parentElement.remove();
+    return true;
   }
 
   /* 첨부 칩 — 사진은 썸네일, 일반 파일은 아이콘+이름+용량, ×로 개별 삭제 */
@@ -909,10 +1002,25 @@ export class ParkUI {
 
   /* ── 이벤트 ── */
   onClick(e){
-    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close],[data-collab-task],[data-more-msgs]');
+    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close],[data-collab-task],[data-more-msgs],[data-jump-new]');
     if (!t) return;
     const d = t.dataset;
-    if (d.moreMsgs !== undefined){ const n = D.loadMoreMessages ? D.loadMoreMessages() : 0; if (n) this.toast(`최근 ${n}건 창까지 불러옵니다`); return; }
+    if (d.jumpNew !== undefined){
+      /* 새 메시지 알약 — 지금 최하단으로 따라간다 */
+      this._chatStick = true;
+      const chat = this.bodyEl.querySelector('.chat');
+      if (chat) chat.scrollTop = chat.scrollHeight;
+      this._syncNewPill(0, true);
+      return;
+    }
+
+    if (d.moreMsgs !== undefined){
+      /* 이전 메시지 더 보기 — 읽던 자리를 유지한 채 위쪽으로만 늘린다 */
+      this._chatStick = false;
+      const n = D.loadMoreMessages ? D.loadMoreMessages() : 0;
+      if (n) this.toast(`최근 ${n}건 창까지 불러옵니다`);
+      return;
+    }
     if (d.cstrip){ this.switchChar(d.cstrip); return; }
     if (d.mentionToggle){ this.toggleMention(d.mentionToggle); return; }
     if (d.receipt){ this.openReceipt(d.receipt); return; }
@@ -1194,6 +1302,7 @@ export class ParkUI {
       return;
     }
     const need = all.length - idx + 4;
+    this._chatStick = false;      /* 원문으로 이동하는 동안은 최하단 고정을 풀어 둔다 */
     if (need > this.msgLimit){
       this.msgLimit = Math.min(all.length, need);
       this.render();

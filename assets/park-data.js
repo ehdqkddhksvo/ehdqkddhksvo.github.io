@@ -105,14 +105,15 @@ export const CHARS = [
     /* 업무 전달 경로 — 키링 앱 수신 연동 전이므로 자동 실행이 아니다(수동 전달). */
     dispatch:{ channel:'키링 앱(수신 연동 전)', auto:false, github:'미연동' } }
 ];
-/* ── 8번째 비서 궁디의 클럽하우스 표현 (Issue #4 · 2026-12-05) ─────────────
-   CHARS 의 궁디 항목에 **수신 확인 연동 상태**만 덧붙인다. 아직 클럽하우스 수신 확인(ack)
-   연동 전이므로 ackLinked:false → 화면에서 '확인 불가'. 연동 전 비서를 확인된 것처럼
-   표시하지 않는다(허위 완료 금지). 기존 7인은 recordAck 로 자기 확인을 남길 수 있다.
-   자동 기동 여부(dispatch.auto)와는 별개다.                              ── */
-export const GUNGDI = Object.assign({}, CHARS.find(c => c.key === 'gungdi'), { ackLinked:false, integrated:false });
+/* ── 8번째 비서 궁디의 클럽하우스 연동 (Issue #4 · v20) ─────────────────────
+   v20(2026-12-05 최예은 님 비서실 요청): 궁디(`08_gungdi`)도 클럽하우스 멘션·호출 대상에서
+   다른 7인과 **같은 정식 구성원**으로 둔다 — `@궁디` 버튼은 '연동 전' 표시 없이 눌러서 호출하고,
+   멘션 라우팅(@궁디 · @gungdi)도 같은 경로로 보낸다.
+   다만 **없는 확인을 만들지는 않는다**: 수신 확인은 궁디가 실제 처리하며 남긴 ack 이벤트로만
+   집계되고(기록이 없으면 '미확인'), 자동 실행 여부(dispatch.auto)는 별개로 여전히 미실증이다. */
+export const GUNGDI = Object.assign({}, CHARS.find(c => c.key === 'gungdi'), { ackLinked:true, integrated:true });
 /* 클럽하우스 멘션·수신 확인의 8인 명단 — 순서는 경마공원 명단(1~8)과 같다. */
-export const MENTION_ROSTER = [...CHARS.filter(c => c.key !== 'gungdi').map(c => ({ ...c, ackLinked:true, integrated:true })), GUNGDI];
+export const MENTION_ROSTER = CHARS.map(c => ({ ...c, ackLinked:true, integrated:true }));
 export const ROSTER_BY_NAME = Object.fromEntries(MENTION_ROSTER.map(c => [c.name, c]));
 export const ROSTER_BY_KEY = Object.fromEntries(MENTION_ROSTER.map(c => [c.key, c]));
 export function rosterOf(v){
@@ -326,14 +327,22 @@ const MSG_PAGE = 30;                 /* '더 보기' 한 페이지 */
 const PRESENCE_MS = 240000;          /* 접속 하트비트 45초 → 4분 */
 let msgWindow = MSG_WINDOW_DEFAULT, msgHasMore = false, msgByKeyFallback = false, msgQuery = null;
 /* 색인(.indexOn:["at"]) 준비 상태 — null=아직 모름, true=orderBy(at) 사용 가능, false=없음 */
-let atIndexOk = null;
+let atIndexOk = null, atProbedAt = 0;
 let msgWanted = false, msgPollTimer = null;
-/* .indexOn:["at"] 이 배포된 뒤 true 로 바꾼다(한 줄). false 인 동안은 색인이 필요 없는 `$key` 창을 쓴다.
-   색인 없이 orderBy("at") 를 쓰면 SDK 가 노드 전체를 내려받으므로, 자동으로 시도하지 않는다. */
-const AT_INDEX_ENABLED = true;   /* 2026-12-05 포포: 라이브 RTDB 규칙 office/messages .indexOn:["at"] 배포 완료 -> orderBy("at") 질의 사용 */
-/* 색인 없는 환경의 폴백 창 — `$key` 순(푸시 키는 끝에 붙는다). 영수증·메모 같은
-   비푸시 키가 섞여 있으면 시간순이 아니므로, 아래 shallow 폴링이 빠진 키를 보정한다. */
+/* v20 — 색인 자동 감지 + 상수 on.
+   2026-12-05 예은님 비서실이 라이브 RTDB `office/messages`·`office/tasks` 에 `.indexOn:["at"]` 를
+   배포했다(main cec0a4f 핫픽스와 같은 값: AT_INDEX_ENABLED = true). 그 위에서 이 브랜치는
+   상수를 손으로 바꾸지 않아도 되게 REST 1회(`orderBy="at"&limitToLast=1`)로 색인을 확인한다 —
+   200이면 시간순 질의, 400(Index not defined)이면 키 패밀리 창으로 폴백. 결과는 AT_PROBE_TTL 캐시.
+   색인 없이 SDK orderByChild('at') 를 그냥 쓰면 노드 전체(33MB)를 내려받으므로 이 확인을 거친다. */
+const AT_INDEX_ENABLED = true;
+const AT_PROBE_TTL = 5 * 60 * 1000;
+/* 색인 없는 환경의 폴백 창 — 키 패밀리마다 limitToLast(msgWindow) 를 받아 at 으로 합친다.
+   (구) 단일 `$key` 창은 아래 MSG_KEY_WINDOW 로만 남긴다: shallow 키 목록까지 못 받았을 때의 바닥값. */
 const MSG_KEY_WINDOW = 60;
+/* 패밀리별 창 상태 — fam -> {key:msg}, fam -> SDK query */
+let msgFamilies = [], msgParts = new Map(), msgStreams = new Map();
+let msgTotalKeys = 0, msgSeenKeys = null;
 
 /* 장면이 실제로 그리는 노드만 따로 구독한다(office/dashboard·zz_probe 같은 미사용 노드는 받지 않는다). */
 export const LIVE_NODES = ['assistants', 'tasks', 'collab', 'meta', 'presence', 'notes', 'limits', 'changelog', 'handoffs', 'handover'];
@@ -393,12 +402,13 @@ export function applyRoot(val){
      → 어떤 키 규칙으로 쓰인 새 지시도 누락되지 않는다. */
 export function messageWindow(){
   return { size: msgWindow, hasMore: msgHasMore, byKeyFallback: msgByKeyFallback, atIndex: atIndexOk,
+           families: msgFamilies.slice(), streams: msgStreams.size, total: msgTotalKeys,
            watched: msgWanted, loaded: Object.keys(S.messages || {}).length };
 }
 /* 검증용 — 지금 살아 있는 SDK 리스너 수·구독 모드(중복 구독 가드 확인) */
 export function liveInfo(){
   return { started: liveStarted, sdk: useSDK, refs: liveRefs.length, msgListener: !!msgQuery,
-           messages: messageWindow(), connected: !!store.connected, mode: store.mode };
+           msgStreams: msgStreams.size, messages: messageWindow(), connected: !!store.connected, mode: store.mode };
 }
 export function hasMoreMessages(){ return msgHasMore; }
 export function loadMoreMessages(n = MSG_PAGE){
@@ -423,6 +433,66 @@ function mergeMessages(val){
   store.dataAt = nowMs();
   scheduleDataEmit();
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   v20 — 색인 없는 환경의 **안전 폴백: 키 패밀리 창**
+   ───────────────────────────────────────────────────────────────
+   왜 키 패밀리인가:
+     RTDB 의 `$key` 정렬은 문자열(ASCII) 비교다. 회의실 키는 두 생산자가 만든다.
+       · 이 화면/앱: newId() = '-' + Date.now().toString(36) + 난수  → `-mx…`(소문자 m)
+       · 비서·자동화 쪽: Firebase push()                          → `-P84…`(대문자 P)
+     ASCII 에서 'P'(80) < 'm'(109) 이므로 두 계열은 **시간과 무관하게** 갈라진다.
+     그래서 노드 전체에 limitToLast(30) 을 걸면 뒤쪽(소문자) 계열만 남고 비서 답변(-P…)이
+     통째로 잘렸다(2026-12-05 대표님: "너네가 답변한건 왜안보여").
+   해법:
+     같은 패밀리(접두사) 안에서는 키 순서 = 시간 순서다(푸시 키 접두도 base64 ASCII 순,
+     base36 타임스탬프도 ASCII 순). 그래서 **패밀리마다 최근 msgWindow 건 창을 따로** 받아
+     at 으로 합치면, 전체 최근 msgWindow 건은 반드시 각자의 패밀리 창 안에 들어온다 —
+     누락 0. (창 밖에서 생긴 새 키는 아래 shallow 폴링이 개별로 보정한다.)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 키 → 패밀리 접두사.
+   · '-P84…' 나 '-mx…' 처럼 '-' 로 시작하는 키(푸시 키·타임스탬프 키)는 앞 2자.
+     (푸시 키 난수부에도 '_' 가 섞이므로 '_' 를 구분자로 쓰지 않는다 — -P7QrI_Re… 같은 키가
+      제각각 패밀리로 쪼개져 질의가 폭증했다.)
+   · 'receipt_-mx…' · 'task_…' 처럼 이름 접두사가 붙은 키는 '_' 앞까지.
+   · 'm1' 처럼 짧은 수동 키는 숫자 앞까지. */
+export function keyFamilyOf(key){
+  const k = String(key == null ? '' : key);
+  if (!k) return '';
+  if (k.charAt(0) === '-') return k.slice(0, 2);
+  const u = k.indexOf('_');
+  if (u > 0 && u <= 12) return k.slice(0, u + 1);
+  const d = k.search(/[0-9]/);
+  return d > 0 ? k.slice(0, d + 1) : k.slice(0, 2);
+}
+/* 키 목록 → 패밀리 목록(건수 많은 순, 최대 cap). 정렬해 돌려주므로 재구독 판단이 쉽다. */
+export function keyFamiliesOf(keys, cap = 8){
+  const count = new Map();
+  (Array.isArray(keys) ? keys : Object.keys(keys || {})).forEach(k => {
+    const f = keyFamilyOf(k);
+    count.set(f, (count.get(f) || 0) + 1);
+  });
+  return [...count.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1))
+    .slice(0, Math.max(1, cap)).map(([f]) => f).sort();
+}
+function msgFamilyLimit(){ return Math.max(MSG_WINDOW_DEFAULT, msgWindow); }
+
+/* 패밀리 창들을 하나로 합쳐 S.messages 에 넣는다(화면은 at 으로 다시 정렬해 그린다). */
+function pushMsgParts(){
+  const out = {};
+  msgParts.forEach(part => { Object.keys(part).forEach(k => { out[k] = part[k]; }); });
+  S.messages = out;
+  const loaded = Object.keys(out).length;
+  msgHasMore = msgTotalKeys ? loaded < msgTotalKeys
+    : [...msgParts.values()].some(p => Object.keys(p).length >= msgFamilyLimit());
+  store.dataAt = nowMs();
+  scheduleDataEmit();
+}
+function applyMsgPart(fam, val){
+  msgParts.set(fam, val || {});
+  pushMsgParts();
+}
 function mergeMessageChild(id, val){
   if (!id || !val) return;
   S.messages = S.messages || {};
@@ -430,51 +500,77 @@ function mergeMessageChild(id, val){
   store.dataAt = nowMs();
   scheduleDataEmit();
 }
+function dropMsgStreams(){
+  msgStreams.forEach(q => { try{ q.off(); }catch(e){} });
+  msgStreams.clear();
+  if (msgQuery){ try{ msgQuery.off(); }catch(e){} msgQuery = null; }
+}
+function onAtError(err){
+  console.warn('messages orderBy(at) 실패 — 키 패밀리 창으로 폴백', err && err.message);
+  atIndexOk = false;
+  msgByKeyFallback = true;
+  subscribeMessages();
+}
+function useKeyWindow(){
+  /* 마지막 바닥값 — shallow 키 목록도 못 받았을 때만 쓴다(패밀리 구분 없이 노드 꼬리). */
+  msgByKeyFallback = true;
+  const base = db.ref(ROOT + '/messages');
+  try{
+    msgQuery = base.limitToLast(Math.max(MSG_KEY_WINDOW, msgWindow));
+    msgQuery.on('value', s => mergeMessages(s.val()), e => console.warn('messages listen', e && e.message));
+  }catch(e){ console.warn('messages listen', e); }
+}
+/* 패밀리마다 최근 창을 건다 — 이 한 벌이 초기 창과 실시간 수신을 같이 맡는다. */
+function subscribeFamilies(){
+  const limit = msgFamilyLimit();
+  msgParts = new Map();
+  msgFamilies.forEach(fam => {
+    const base = db.ref(ROOT + '/messages');
+    try{
+      const q = base.orderByKey().startAt(fam).endAt(fam + '\uf8ff').limitToLast(limit);
+      q.on('value', s => applyMsgPart(fam, s.val()), e => console.warn('messages ' + fam + ' window', e && e.message));
+      msgStreams.set(fam, q);
+      msgQuery = q;   /* liveInfo().msgListener 호환 */
+    }catch(e){ console.warn('messages ' + fam + ' window', e); }
+  });
+  startMsgPoll();
+}
+async function subscribeKeyFamilies(){
+  msgByKeyFallback = true;
+  const keys = await shallowKeys();
+  if (!msgWanted || !liveStarted || !db || atIndexOk === true) return;
+  if (!keys){ useKeyWindow(); startMsgPoll(); return; }
+  msgTotalKeys = keys.length;
+  msgSeenKeys = new Set(keys);
+  msgFamilies = keyFamiliesOf(keys);
+  subscribeFamilies();
+}
 function subscribeMessages(){
   if (!db) return;
-  if (msgQuery){ try{ msgQuery.off(); }catch(e){} msgQuery = null; }
-  const base = db.ref(ROOT + '/messages');
-  const useKeyOrder = () => {
-    msgByKeyFallback = true;
-    try{
-      msgQuery = base.limitToLast(Math.max(MSG_KEY_WINDOW, msgWindow));
-      msgQuery.on('value', s => mergeMessages(s.val()), e => console.warn('messages listen', e && e.message));
-    }catch(e){ console.warn('messages listen', e); }
-  };
-  const onErr = err => {
-    console.warn('messages orderBy(at) 실패 — $key 창으로 폴백', err && err.message);
-    if (msgQuery){ try{ msgQuery.off(); }catch(e){} msgQuery = null; }
-    useKeyOrder();
-  };
-  if (msgByKeyFallback || atIndexOk === false){ useKeyOrder(); startMsgPoll(); return; }
+  dropMsgStreams();
   if (atIndexOk === true){
-    try{
-      msgQuery = base.orderByChild('at').limitToLast(msgWindow);
-      msgQuery.on('value', s => mergeMessages(s.val()), onErr);
-    }catch(e){ onErr(e); }
-    return;
-  }
-  /* 기본은 $key 창(색인 불필요). AT_INDEX_ENABLED 인 경우에만 REST 로 색인을 확인하고
-     있으면 시간순 질의로 올린다(없으면 400 한 줄을 남기고 $key 창을 유지 — 안전장치). */
-  useKeyOrder();
-  if (AT_INDEX_ENABLED) probeAtIndex();
-}
-/* 색인 확인 — orderBy="at"&limitToLast=1 REST 조회. 400(Index not defined)이면 색인 없음. */
-export async function probeAtIndex(){
-  const tok = await idToken();
-  const sep = tok ? '?auth=' + encodeURIComponent(tok) + '&' : '?';
-  try{
-    const r = await fetch(DB_URL + '/' + ROOT + '/messages.json' + sep + 'orderBy=%22at%22&limitToLast=1', { cache: 'no-store' });
-    atIndexOk = !!r.ok;
-  }catch(e){ atIndexOk = false; }
-  if (atIndexOk && liveStarted && msgWanted){
-    if (msgQuery){ try{ msgQuery.off(); }catch(e){} }
     msgByKeyFallback = false;
     try{
       msgQuery = db.ref(ROOT + '/messages').orderByChild('at').limitToLast(msgWindow);
-      msgQuery.on('value', s => mergeMessages(s.val()), e => { console.warn('messages orderBy', e && e.message); msgByKeyFallback = true; subscribeMessages(); });
-    }catch(e){ msgByKeyFallback = true; subscribeMessages(); }
+      msgQuery.on('value', s => mergeMessages(s.val()), onAtError);
+    }catch(e){ onAtError(e); }
+    return;
   }
+  subscribeKeyFamilies();
+  /* 색인이 배포되면 자동으로 시간순 질의로 올라간다 — 400 한 줄을 남기고 창은 그대로 유지. */
+  if (AT_INDEX_ENABLED) probeAtIndex();
+}
+/* 색인 확인 — orderBy="at"&limitToLast=1 REST 조회. 200=있음, 400=없음, 그 외(401/403)=판단 보류. */
+export async function probeAtIndex(force = false){
+  if (!force && atIndexOk !== null && Date.now() - atProbedAt < AT_PROBE_TTL) return atIndexOk;
+  atProbedAt = Date.now();
+  const sep = await authQuery();
+  try{
+    const r = await fetch(DB_URL + '/' + ROOT + '/messages.json' + (sep || '?') + (sep ? '&' : '') + 'orderBy=%22at%22&limitToLast=1', { cache: 'no-store' });
+    atIndexOk = r.ok ? true : (r.status === 400 ? false : null);
+  }catch(e){ atIndexOk = null; }
+  if (atIndexOk === true && liveStarted && msgWanted) subscribeMessages();
+  return atIndexOk;
 }
 /* ── 색인 없는 환경의 누락 방지 — shallow 키 목록과 비교해 새 키만 개별로 받는다 ──
    키 정렬에 의존하지 않으므로 영수증(receipt_*)·수동 키·push 키 모두 잡힌다. */
@@ -482,23 +578,43 @@ export function diffMessageKeys(allKeys, knownKeys){
   const known = new Set(knownKeys || []);
   return (allKeys || []).filter(k => !known.has(k));
 }
-async function pollNewMessageKeys(){
-  if (!msgWanted || !liveStarted || store.mode !== 'live' || !db) return 0;
-  if (!msgByKeyFallback) return 0;      /* 색인 질의는 서버가 새 메시지를 바로 밀어 준다 */
+/* 전체 키 목록(키만 — 값은 받지 않는다). 904키 ≈ 30KB. 실패하면 null. */
+async function shallowKeys(){
   const sep = await authQuery();
   try{
     const r = await fetch(DB_URL + '/' + ROOT + '/messages.json?shallow=true' + (sep ? '&' + sep.slice(1) : ''), { cache: 'no-store' });
-    if (!r.ok) return 0;
-    const keys = Object.keys(await r.json() || {});
-    const fresh = diffMessageKeys(keys, Object.keys(S.messages || {}));
-    /* 새 키가 아주 많으면(처음 열었거나 오래 쉬었거나) 창을 다시 받는 편이 낫다. */
-    if (fresh.length > msgWindow){ subscribeMessages(); return fresh.length; }
-    for (const k of fresh.slice(-msgWindow)){
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return [];
+    return Object.keys(j).filter(k => k !== '.priority');
+  }catch(e){ return null; }
+}
+async function pollNewMessageKeys(){
+  if (!msgWanted || !liveStarted || store.mode !== 'live' || !db) return 0;
+  if (!msgByKeyFallback) return 0;      /* 색인 질의는 서버가 새 메시지를 바로 밀어 준다 */
+  const keys = await shallowKeys();
+  if (!keys) return 0;
+  msgTotalKeys = keys.length;
+  /* 처음 보는 접두사(패밀리)가 생기면 그 계열은 리스너 밖이다 — 창을 다시 건다. */
+  const fams = keyFamiliesOf(keys);
+  const changed = fams.length !== msgFamilies.length || fams.some((f, i) => f !== msgFamilies[i]);
+  const prev = msgSeenKeys;
+  msgSeenKeys = new Set(keys);
+  if (!prev) return 0;                  /* 첫 스냅사로는 기준만 잡는다(처음부터 전부 개별 조회하지 않는다) */
+  if (changed){ subscribeMessages(); return 0; }
+  const fresh = diffMessageKeys(keys, [...prev]);
+  if (!fresh.length) return 0;
+  /* 새 키가 한꺼번에 많이 생겼다(창이 비었거나 오래 쉬었거나) — 창을 다시 받는 편이 낫다. */
+  if (fresh.length > msgFamilyLimit()){ subscribeMessages(); return fresh.length; }
+  const sep = await authQuery();
+  for (const k of fresh.slice(-msgFamilyLimit())){
+    try{
       const rr = await fetch(DB_URL + '/' + ROOT + '/messages/' + encodeURIComponent(k) + '.json' + sep, { cache: 'no-store' });
       if (rr.ok) mergeMessageChild(k, await rr.json());
-    }
-    return fresh.length;
-  }catch(e){ return 0; }
+    }catch(e){}
+  }
+  pushMsgParts();
+  return fresh.length;
 }
 function startMsgPoll(){
   if (msgPollTimer) return;
@@ -539,7 +655,10 @@ export function stopLive(){
   store.mode = 'locked';
   liveRefs.forEach(({ ref, event, cb }) => { try{ ref.off(event, cb); }catch(e){} });
   liveRefs.length = 0;
-  if (msgQuery){ try{ msgQuery.off(); }catch(e){} msgQuery = null; }
+  dropMsgStreams();
+  msgParts = new Map();
+  msgFamilies = [];
+  msgSeenKeys = null;
   if (msgPollTimer){ clearInterval(msgPollTimer); msgPollTimer = null; }
   if (pollTimer){ clearInterval(pollTimer); pollTimer = null; }
   if (beatTimer){ clearInterval(beatTimer); beatTimer = null; }
@@ -590,12 +709,34 @@ async function fetchNodes(){
   return out;
 }
 async function fetchMessages(){
-  const tok = await idToken();
-  const sep = tok ? '?auth=' + encodeURIComponent(tok) + '&' : '?';
-  /* 색인 없이도 되는 $key 순(푸시 키는 시간순) — 실패하면 창 크기만큼만 받는다. */
-  const r = await fetch(DB_URL + '/' + ROOT + '/messages.json' + sep + 'orderBy=%22%24key%22&limitToLast=' + Math.max(MSG_KEY_WINDOW, msgWindow), { cache: 'no-store' });
-  if (!r.ok) throw new Error('messages ' + r.status);
-  return await r.json();
+  const sep = await authQuery();
+  /* 색인이 있으면 시간순 창 하나로 충분하다. */
+  if (atIndexOk === true){
+    const r = await fetch(DB_URL + '/' + ROOT + '/messages.json' + (sep || '?') + (sep ? '&' : '') + 'orderBy=%22at%22&limitToLast=' + msgWindow, { cache: 'no-store' });
+    if (!r.ok) throw new Error('messages ' + r.status);
+    return await r.json();
+  }
+  /* 색인 없음 — 패밀리마다 최근 창을 받아 합친다(단일 $key 창은 계열이 갈라져 비서 답변이 잘린다). */
+  const fams = msgFamilies.length ? msgFamilies : null;
+  if (!fams){
+    const r = await fetch(DB_URL + '/' + ROOT + '/messages.json' + (sep || '?') + (sep ? '&' : '') + 'orderBy=%22%24key%22&limitToLast=' + Math.max(MSG_KEY_WINDOW, msgWindow), { cache: 'no-store' });
+    if (!r.ok) throw new Error('messages ' + r.status);
+    return await r.json();
+  }
+  const out = {};
+  const q = (sep || '?') + (sep ? '&' : '');
+  /* RTDB REST 의 startAt/endAt 값은 JSON 스칼라다 — 문자열은 따옴표로 감싸야 한다. */
+  const jq = v => '%22' + encodeURIComponent(v) + '%22';
+  await Promise.all(fams.map(async fam => {
+    try{
+      const r = await fetch(DB_URL + '/' + ROOT + '/messages.json' + q
+        + 'orderBy=%22%24key%22&startAt=' + jq(fam)
+        + '&endAt=' + jq(fam + '\uf8ff') + '&limitToLast=' + msgFamilyLimit(), { cache: 'no-store' });
+      if (!r.ok) return;
+      Object.assign(out, await r.json() || {});
+    }catch(e){}
+  }));
+  return out;
 }
 function applyRootMessages(val){
   mergeMessages(val);
@@ -924,7 +1065,7 @@ export function msgConfirmed(m){ if (!m) return true; if (isMineMsg(m)) return t
      @전체 = 8인 전원, 개별/복수 = 선택한 이름만, 멘션 없는 일반 대화 = 회의실 8인.
    · 확인은 오직 비서가 실제 처리하면서 남긴 이벤트(messages/{id}/acks/{key})로만
      집계한다. check.sh 폴링·DB GET·온라인 상태로 읽음/착수를 추정하지 않는다.
-   · ackLinked:false(궁디)는 '확인 불가'로 남긴다. 없는 확인을 만들지 않는다.
+   · ackLinked:false 인 비서가 생기면 수신 확인은 '확인 불가'로 남긴다. 없는 확인을 만들지 않는다.
    ═══════════════════════════════════════════════════════════════ */
 function uniqueNames(list){
   const out = [];
