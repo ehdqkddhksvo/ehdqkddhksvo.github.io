@@ -14,8 +14,9 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=15';
-import { portraitFile } from './park12-horse.js?v=15';
+import * as D from './park-data.js?v=16';
+import { portraitFile } from './park12-horse.js?v=16';
+import * as CL from './collab.js?v=16';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
@@ -565,6 +566,7 @@ export class ParkUI {
     this.bodyEl.innerHTML = `
       ${banner}
       <p class="p-desc">대표님 자리입니다. 지시를 내리면 회의실로 전달되고 담당 비서가 확인합니다.</p>
+      ${CL.countersHtml()}
       <form class="compose" data-form="instruct">
         <div class="crow">
           <select name="owner" aria-label="담당">
@@ -612,18 +614,21 @@ export class ParkUI {
 
   taskRow(t){
     const why = D.confirmReason(t);
-    const cls = t.status === '완료' ? 'done' : t.status === '진행중' ? 'work' : 'wait';
+    const st = CL.taskState(t);
+    const fb = CL.fallbackBadge(t.id);
+    const cls = st.status === '완료' ? 'done' : /진행 중|검수 중|접수 완료/.test(st.status) ? 'work' : /인계 중/.test(st.status) ? 'dep' : /실패/.test(st.status) ? 'off' : 'wait';
     const open = this.openTask === t.id;
     return `<div class="trow ${open ? 'open' : ''}" data-task="${esc(t.id)}">
       <button class="tmain" type="button" data-task-toggle="${esc(t.id)}">
-        <i class="chip ${cls}">${esc(t.status)}</i>
+        <i class="chip ${cls}">${esc(st.status)}</i>
         <span class="tt">${esc(t.title)}</span>
         <span class="to">${esc(t.owner)}</span>
-        ${why ? `<span class="why">${esc(why)}</span>` : ''}
+        ${fb ? `<span class="why fb">${esc(fb.label)}</span>` : why ? `<span class="why">${esc(why)}</span>` : ''}
         <span class="prog">${t.progress == null ? '미확인' : t.progress + '%'}</span>
       </button>
       ${open ? `<div class="tdetail">
         <p>${esc(t.detail || '세부 내용이 기록되지 않았습니다.')}</p>
+        ${CL.threadHtml(t.id, t)}
         ${t.subTasks.length ? `<ul>${t.subTasks.map(s => `<li><b>${esc(s.who || '—')}</b> ${esc(s.title || '')} <em>${s.progress == null ? '미확인' : s.progress + '%'}</em></li>`).join('')}</ul>` : ''}
         <div class="tactions">
           <button type="button" data-task-cycle="${esc(t.id)}">${t.status === '대기' ? '진행 시작' : t.status === '진행중' ? '완료 처리' : '대기로'}</button>
@@ -780,6 +785,7 @@ export class ParkUI {
     this._msgById = new Map(all.map(m => [m.id, m]));
     const msgs = all.slice(-Math.max(60, this.msgLimit));
     this.bodyEl.innerHTML = `
+      ${CL.collabStripHtml()}
       <p class="p-desc">회의실입니다. 아래에서 호출할 비서를 고르면 본문에 <b>@전체</b> 또는 <b>@이름</b>이 들어갑니다. 사진은 Ctrl+V로 붙여넣고, 메시지의 ‘답장’으로 원문을 인용할 수 있습니다.</p>
       <div class="chat">${msgs.map(m => this.msgRow(m)).join('') || '<div class="empty">아직 메시지가 없습니다.</div>'}</div>
       <form class="compose chat-compose" data-form="chat">
@@ -899,7 +905,7 @@ export class ParkUI {
 
   /* ── 이벤트 ── */
   onClick(e){
-    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close]');
+    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close],[data-collab-task]');
     if (!t) return;
     const d = t.dataset;
     if (d.cstrip){ this.switchChar(d.cstrip); return; }
@@ -908,6 +914,14 @@ export class ParkUI {
     if (d.receiptClose !== undefined){ this.closeReceipt(); return; }
     if (d.char){ this.openChar(d.char); return; }
     if (d.taskToggle){ this.openTask = this.openTask === d.taskToggle ? null : d.taskToggle; this.render(); return; }
+    /* 클럽하우스 1:1 협업 띠 → 운영본부에서 그 업무를 펼친다 */
+    if (d.collabTask){
+      this.openTask = d.collabTask;
+      this.filter = 'all';
+      this.openFacility('hq');
+      this.openDetail();
+      return;
+    }
     if (d.taskCycle){ D.cycleTask(d.taskCycle).catch(() => this.toast('변경하지 못했습니다')); return; }
     if (d.taskDel){
       if (!confirm('이 업무를 지울까요? 되돌릴 수 없습니다.')) return;

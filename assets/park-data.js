@@ -1069,8 +1069,45 @@ export function loadDemo(){
                     startedAt:t - 390000, taskId:'demo-7' } } },
     'demo-m5': { by:'닷', text:'접수했습니다. 공식 정책 원문·수수료·정산 조건부터 축적하고, 피티 자료는 독립 교차검증으로 확인하겠습니다.', at: t - 380000, room:'회의실' }
   };
-  applyRoot({ tasks, assistants, limits, messages,
-    collab: { active:true, host:'포포', participants:['포포','페페'], topic:'3D 공원 검수 일정', startedAt: t - 900000 },
+  /* Issue #6 — 데모에도 1:1 협업 스레드를 둔다(실제 Firebase 쓰기 없음 · 화면 확인용 고정 데이터).
+     · demo-7(닷): 지시 → 접수 → 질문 → 답변 → 진행 까지 실제 사건 순서 그대로.
+     · demo-8(궁디): 지시만 있고 접수 기록이 없어 '5분 무응답(추정)' 배지가 보인다. */
+  const dk = new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const ev = (seq, at, from, to, kind, text, via) => ({ seq, at, from, to, kind, text, via: via || 'github' });
+  const collab = {
+    active: true, host: '포포', participants: ['포포', '페페'], topic: '3D 공원 검수 일정', startedAt: t - 900000,
+    threads: {
+      'demo-7': {
+        taskId: 'demo-7', title: '신규 자영업 수익사업 조사 · 교차검증', issueNumber: 6,
+        createdAt: t - 2400000, updatedAt: t - 600000, seq: 5, dedicated: '닷',
+        delivery: { target: '닷', deliveredAt: t - 2400000, channel: 'github-comment', confirmedAt: t - 2380000 },
+        events: {
+          e1: ev(1, t - 2400000, '피티', '닷', 'instruction', '신규 자영업 수익사업 후보를 조사하고 공식 정책 원문을 축적해 주세요. 예약·결제 관련 업무와 겹치지 않게 중복 확인 먼저.', 'github-comment'),
+          e2: ev(2, t - 2380000, '닷', '피티', 'ack', '접수했습니다. 공식 원문·수수료·정산 조건부터 확인하겠습니다.', 'github'),
+          e3: ev(3, t - 2000000, '닷', '피티', 'question', '조사 범위를 2027년 상반기 개업 기준으로 볼까요?', 'github'),
+          e4: ev(4, t - 1500000, '피티', '닷', 'answer', '네, 2027 상반기 기준으로. 비용은 실제 공고 기준으로만 적어 주세요.', 'github'),
+          e5: ev(5, t - 600000, '닷', '피티', 'progress', '공식 원문 12건 수집 · 후보 3건 정리 중(진행률 기록 없음)', 'github')
+        },
+        hops: {}
+      },
+      'demo-8': {
+        taskId: 'demo-8', title: '예약·문의 전화 3건 실행 · 결과 보고', issueNumber: 6,
+        createdAt: t - 1260000, updatedAt: t - 1260000, seq: 1,
+        delivery: { target: '궁디', deliveredAt: t - 1260000, channel: 'github-comment', confirmedAt: 0 },
+        events: {
+          e1: ev(1, t - 1260000, '피티', '궁디', 'instruction', '숙소 예약 변경 1건, 시설 문의 1건, 구독 해지 1건을 전화로 실행하고 통화 결과를 남겨 주세요.', 'github-comment')
+        },
+        hops: {}
+      }
+    },
+    locks: {
+      'demo-7': { owner: '닷', at: t - 2380000, expiresAt: t + 600000, claim: 'demo-claim-1' }
+    },
+    dot: {
+      [dk]: { date: dk, topicKey: '신규자영업수익사업', title: '신규 자영업 수익사업 후보 3건 심층 조사', at: t - 2400000, by: '닷', status: '선정' }
+    }
+  };
+  applyRoot({ tasks, assistants, limits, messages, collab,
     presence: { demo1: { name:'대표님', room:'지휘실', at: t } } });
   store.mode = 'demo';
   store.connected = true;
