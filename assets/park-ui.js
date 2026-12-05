@@ -14,12 +14,69 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=20';
-import { portraitFile } from './park12-horse.js?v=20';
-import * as CL from './collab.js?v=20';
+import * as D from './park-data.js?v=21';
+import { portraitFile } from './park12-horse.js?v=21';
+import * as CL from './collab.js?v=21';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
+
+/* ── v21 ── 메시지 본문 마크다운: 표(| a | b |)·굵게(**…**)·인라인 코드(`…`).
+   순서가 핵심이다 — HTML 이스케이프를 먼저 하고, 그 위에 정해진 태그만 붙인다.
+   사용자가 쓴 <script>·<img onerror=…> 는 전부 &lt;…&gt; 로 남아 실행되지 않는다(XSS 0). */
+const MD_SLOT = '\u0001';
+function mdCells(line){
+  let s = String(line == null ? '' : line).trim();
+  s = s.replace(/^\|/, '').replace(/\|$/, '');
+  return s.split('|').map(x => x.trim());
+}
+const mdRowLike = l => /^\s*\|.*\|\s*$/.test(String(l || ''));
+function mdSepLike(l){
+  if (!mdRowLike(l)) return false;
+  const cells = mdCells(l);
+  return cells.length > 0 && cells.every(c => /^:?-{2,}:?$/.test(c));
+}
+function mdAlign(cell){
+  const c = String(cell || '');
+  const l = c.startsWith(':'), r = c.endsWith(':');
+  return l && r ? 'center' : r ? 'right' : l ? 'left' : '';
+}
+function mdInline(src){
+  const codes = [];
+  let s = String(src == null ? '' : src);
+  /* 인라인 코드는 자리표시자로 빼 둔다 — 코드 안의 **·@ 를 서식으로 오인하지 않게 */
+  s = s.replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return MD_SLOT + (codes.length - 1) + MD_SLOT; });
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/@([0-9A-Za-z가-힣_]+)/g, (m0, body) => {
+    const c = D.rosterOf(body);
+    if (!c) return m0;
+    return `<span class="ment" data-mention="${c.name}" style="--mc:${c.primary || '#334155'}">@${body}</span>`;
+  });
+  s = s.replace(new RegExp(MD_SLOT + '(\\d+)' + MD_SLOT, 'g'), (m, k) => `<code>${codes[Number(k)] || ''}</code>`);
+  return s;
+}
+function mdToHtml(src){
+  const lines = esc(src).split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length){
+    if (mdRowLike(lines[i]) && i + 1 < lines.length && mdSepLike(lines[i + 1])){
+      const head = mdCells(lines[i]);
+      const aligns = mdCells(lines[i + 1]).map(mdAlign);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && mdRowLike(lines[i])){ rows.push(mdCells(lines[i])); i++; }
+      const at = k => (aligns[k] ? ` style="text-align:${aligns[k]}"` : '');
+      const th = head.map((c, k) => `<th${at(k)}>${mdInline(c)}</th>`).join('');
+      const tb = rows.map(r => `<tr>${head.map((_, k) => `<td${at(k)}>${mdInline(r[k] || '')}</td>`).join('')}</tr>`).join('');
+      out.push(`<div class="md-table"><table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table></div>`);
+      continue;
+    }
+    out.push(mdInline(lines[i]));
+    i++;
+  }
+  return out.join('<br>');
+}
 const STATUS_CLASS = { '업무 진행':'work', '협업 중':'collab', '휴식':'rest', '출발 대기':'wait', '출발 준비':'wait', '토큰 소진':'off', '업무 완료':'done', '대기':'wait', '업무 대행':'dep' };
 
 /* ── 첨부 파이프라인 상수 (v9l 오피스 app.js 와 같은 값) ── */
@@ -158,6 +215,8 @@ export class ParkUI {
     this.attachments = [];
     this.replyTo = null;
     this.mentionSel = { all: false, names: [] };
+    /* v21: @호출 칩 접힘 상태 — null 이면 화면 폭으로 결정(모바일 접힘·PC 펼침) */
+    this._mpickOpen = null;
     this.msgLimit = 60;
     this._zoomEl = null;
     this._msgById = new Map();
@@ -173,12 +232,14 @@ export class ParkUI {
     this.bodyEl = document.getElementById('dBody');
     this.kickerEl = document.getElementById('dKicker');
     this.overviewBtn = document.getElementById('overviewBtn');
+    this.wideBtn = document.getElementById('wideBtn');
     ensureChatStyle();
     this.bind();
   }
 
   bind(){
     document.getElementById('dClose').addEventListener('click', () => this.collapseOrClose());
+    if (this.wideBtn) this.wideBtn.addEventListener('click', () => this.toggleWide());
     document.getElementById('overviewBtn').addEventListener('click', () => { this.close(); this.scene.resetView(); });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
@@ -201,6 +262,7 @@ export class ParkUI {
     });
     this.bodyEl.addEventListener('submit', e => this.onSubmit(e));
     this.bodyEl.addEventListener('change', e => this.onChange(e));
+    this.bodyEl.addEventListener('input', e => this.onInput(e));
     this.bodyEl.addEventListener('paste', e => this.onPaste(e));
     /* 드래그 앤 드롭 (PC) — 지시창 위에 파일을 떨어뜨리면 첨부 */
     const formOf = e => (e.target && e.target.closest ? e.target.closest('form.compose') : null);
@@ -237,7 +299,10 @@ export class ParkUI {
     D.on('data', () => this.refresh());
     D.on('toss', rec => this.onToss(rec));
     /* v13l: 창 폭이 바뀌면(폰 회전·리사이즈) '전체 보기' 자리·노출을 다시 판단한다 */
-    window.addEventListener('resize', () => this.syncOverviewBtn());
+    window.addEventListener('resize', () => { this.syncOverviewBtn(); this.syncWideBtn(); });
+    /* v21: 모바일 키보드가 올라오면 visualViewport 높이가 줄어든다 → 드로어·대화 목록을 그만큼 줄여
+       입력창이 화면 밖(키보드 아래)으로 밀리지 않게 한다. */
+    this.bindViewport();
     this.scene.onPick = pick => {
       if (!pick){ if (this.view) this.close(); return; }
       if (pick.type === 'facility') this.openFacility(pick.key);
@@ -288,6 +353,8 @@ export class ParkUI {
     if (key !== 'club') this.replyTo = null;   /* 답장 인용은 회의실에서만 */
     /* v17(6순위): 회의실 메시지는 이 화면을 열 때만 구독한다(첫 화면 전송량 0B). */
     if (key === 'club' && D.watchMessages) D.watchMessages();
+    /* v21: 클럽하우스를 열 때는 항상 최신글(최하단) — 직전 스크롤 위치를 이어받지 않는다. */
+    if (key === 'club') this._chatStick = true;
     this.view = { type: 'facility', key };
     this.scene.follow = null;
     this.scene.facilityView(key);
@@ -397,6 +464,9 @@ export class ParkUI {
 
   showDrawer(on){
     if (on){
+      /* v21: 드로어를 새로 열 때는 항상 최하단(최신글)에서 시작한다.
+         직전에 위로 올려 과거 글을 읽었더라도 다시 열면 _chatStick 을 되돌린다. */
+      if (this.drawer.hidden && this.view && this.view.type === 'facility' && this.view.key === 'club') this._chatStick = true;
       this.drawer.hidden = false;
       document.body.classList.add('has-drawer', 'drawer-open');
       requestAnimationFrame(() => this.drawer.classList.add('in'));
@@ -410,6 +480,8 @@ export class ParkUI {
        모바일에서 상세를 닫으면 나갈 길이 없었다(2026-12-05 대표님 스크린샷).
        버튼 자리는 톱바 ⚙️·날짜 필과 겹치지 않게 왼쪽 위로 옮긴다(.mobile-float). */
     this.syncOverviewBtn();
+    this.syncWideBtn();
+    this.applyViewport();
     /* 드로어 폭만큼 스테이지를 비켜 준다 — 가려지는 말이 없도록(데스크톱) */
     if (this.scene && this.scene.applyTransform) requestAnimationFrame(() => this.scene.applyTransform(true));
   }
@@ -424,6 +496,60 @@ export class ParkUI {
     this.overviewBtn.hidden = !((!this.drawer.hidden) || float);
   }
 
+  /* ── v21: PC ‘넓게 보기’(424px ↔ min(860px, 70vw)) ──
+     클럽하우스에서만 노출·적용한다. 모바일은 이미 드로어가 전체 폭이라 버튼을 숨긴다. */
+  syncWideBtn(){
+    if (!this.wideBtn) return;
+    const isClub = !!(this.view && this.view.type === 'facility' && this.view.key === 'club');
+    const show = isClub && !this.isCompact();
+    this.wideBtn.hidden = !show;
+    const wide = this.drawer.classList.contains('wide');
+    this.wideBtn.textContent = wide ? '원래 크기' : '넓게 보기';
+    this.wideBtn.setAttribute('aria-pressed', String(wide));
+    this.wideBtn.setAttribute('title', wide ? '클럽하우스를 424px 로 되돌립니다' : '클럽하우스를 넓게 봅니다');
+    if (!isClub) this.drawer.classList.remove('wide');
+  }
+
+  toggleWide(force){
+    const on = force == null ? !this.drawer.classList.contains('wide') : !!force;
+    this.drawer.classList.toggle('wide', on);
+    this.syncWideBtn();
+    if (this.scene && this.scene.applyTransform) this.scene.applyTransform(true);
+  }
+
+  /* ── v21: 모바일 키보드(visualViewport) ──
+     iOS Safari 는 키보드가 올라와도 layout viewport 를 줄이지 않는다. 그래서 고정 드로어의
+     아래쪽이 키보드에 가려진다 — visualViewport.height/offsetTop 으로 가린 만큼 드로어를 올리고,
+     남은 높이 안에 대화 목록과 입력창이 모두 들어오게 한다. (park12.css 의 --vvh/--vvb) */
+  bindViewport(){
+    const vv = window.visualViewport;
+    this.applyViewport();
+    if (!vv) return;
+    let raf = 0;
+    const kick = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; this.applyViewport(); });
+    };
+    vv.addEventListener('resize', kick);
+    vv.addEventListener('scroll', kick);
+    this._vvKick = kick;
+  }
+
+  applyViewport(){
+    const vv = window.visualViewport;
+    const root = document.documentElement;
+    if (!vv){ root.style.removeProperty('--vvh'); root.style.removeProperty('--vvb'); return; }
+    const h = Math.round(vv.height);
+    const covered = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+    root.style.setProperty('--vvh', h + 'px');
+    root.style.setProperty('--vvb', covered + 'px');
+    /* 키보드가 올라와 대화 영역이 줄면, 최하단 고정 중일 때는 최신글이 계속 보이게 다시 맞춘다. */
+    const chat = this.bodyEl.querySelector('.chat');
+    if (chat && this._chatStick !== false && chat.isConnected){
+      requestAnimationFrame(() => { if (chat.isConnected && this._chatStick !== false) chat.scrollTop = chat.scrollHeight; });
+    }
+  }
+
   close(){
     clearTimeout(this._charTimer);
     this.closeReceipt();
@@ -432,6 +558,9 @@ export class ParkUI {
     this.attachments = [];
     this.replyTo = null;
     this.mentionSel = { all: false, names: [] };
+    this._mpickOpen = null;
+    /* v21: 드로어를 닫으면 다음에 열 때는 최하단(최신글)에서 시작한다. */
+    this._chatStick = true;
     this.monitorOwner = '';
     this.ownerFilter = null;
     this._forceSel = null;
@@ -472,6 +601,7 @@ export class ParkUI {
     else if (this.view.key === 'hq') this.renderHQ();
     else if (this.view.key === 'club') this.renderClub();
     this.renderCStrip(this.view.type === 'char' ? this.view.key : null);
+    this.syncWideBtn();
   }
 
   /* Issue #3 ⑦ — 모바일에서 카드가 열린 뒤 다른 말로 전환하는 동선.
@@ -655,12 +785,33 @@ export class ParkUI {
     const chip = (tok, label, linked = true) => `<button type="button" class="mpchip${on(tok) ? ' on' : ''}${linked ? '' : ' unlinked'}" data-mention-toggle="${esc(tok)}" aria-pressed="${on(tok)}"${linked ? '' : ' title="아직 수신 연동 전 · 확인 불가로 표시"'}>@${esc(label)}${linked ? '' : '<i>연동 전</i>'}</button>`;
     const count = sel.all ? D.MENTION_ROSTER.length : sel.names.length;
     const prefix = this.mentionPrefix();
-    return `<div class="mpick" data-mention-picker>
-      <div class="mpick-head"><b>호출 대상</b><span>${count ? count + '명 선택' : '선택 없음'}</span></div>
-      <div class="mpick-chips">${chip('전체', '전체')}${D.MENTION_ROSTER.map(c => chip(c.name, c.name, c.ackLinked !== false)).join('')}</div>
-      <div class="mpick-sum">${prefix ? `본문에 <code>${esc(prefix.trim())}</code> 삽입` : '대상을 고르면 본문에 @멘션이 들어갑니다'}</div>
-      <p class="mpick-note">선택은 <b>멘션만 삽입</b>합니다 · 자동 실행 아님</p>
+    /* v21: 한 줄 머리말이 곧 토글 버튼 — 모바일에서는 기본 접혀 입력창 높이를 줄인다. */
+    const open = this.mentionOpenState();
+    return `<div class="mpick${open ? '' : ' collapsed'}${count ? ' has-sel' : ''}" data-mention-picker>
+      <button type="button" class="mpick-head" data-mpick-toggle aria-expanded="${open}" aria-controls="mpickBody">
+        <b>호출 대상</b> <span>${count ? count + '명 선택' : '선택 없음'}</span><i class="mpick-caret" aria-hidden="true">▾</i>
+      </button>
+      <div class="mpick-body" id="mpickBody">
+        <div class="mpick-chips">${chip('전체', '전체')}${D.MENTION_ROSTER.map(c => chip(c.name, c.name, c.ackLinked !== false)).join('')}</div>
+        <div class="mpick-sum">${prefix ? `본문에 <code>${esc(prefix.trim())}</code> 삽입` : '대상을 고르면 본문에 @멘션이 들어갑니다'}</div>
+        <p class="mpick-note">선택은 <b>멘션만 삽입</b>합니다 · 자동 실행 아님</p>
+      </div>
     </div>`;
+  }
+
+  /* v21: 접힘 상태 — 사용자가 한 번 고르기 전까지는 화면 폭으로 결정한다(모바일 접힘·PC 펼침). */
+  mentionOpenState(){
+    if (this._mpickOpen === true || this._mpickOpen === false) return this._mpickOpen;
+    return !this.isCompact();
+  }
+
+  setMentionOpen(on){
+    this._mpickOpen = !!on;
+    const box = this.bodyEl.querySelector('[data-mention-picker]');
+    if (!box) return;
+    box.classList.toggle('collapsed', !on);
+    const head = box.querySelector('[data-mpick-toggle]');
+    if (head) head.setAttribute('aria-expanded', String(!!on));
   }
 
   mentionPrefix(){
@@ -712,6 +863,8 @@ export class ParkUI {
     const count = sel.all ? D.MENTION_ROSTER.length : sel.names.length;
     const head = f.querySelector('.mpick-head span');
     if (head) head.textContent = count ? count + '명 선택' : '선택 없음';
+    const box = f.querySelector('[data-mention-picker]');
+    if (box) box.classList.toggle('has-sel', !!count);
     const prefix = this.mentionPrefix();
     const sum = f.querySelector('.mpick-sum');
     if (sum) sum.innerHTML = prefix ? `본문에 <code>${esc(prefix.trim())}</code> 삽입` : '대상을 고르면 본문에 @멘션이 들어갑니다';
@@ -953,7 +1106,7 @@ export class ParkUI {
         <b>${esc(q.author || '원문')}</b><span>${esc(q.text || '')}${q.attachment ? (q.text ? ' · 📎' : '📎 첨부') : ''}</span>
       </button>` : ''}
       ${editing ? `<form class="medit" data-form="edit" data-id="${esc(m.id)}"><textarea name="text" rows="2" data-compose>${esc(m.text || '')}</textarea><div class="mactions"><button type="submit">저장</button><button type="button" data-msg-cancel="1">취소</button></div></form>`
-        : `<div class="mtext">${D.highlightMentions(m.text || '').replace(/\n/g, '<br>')}</div>`}
+        : `<div class="mtext">${mdToHtml(m.text || '')}</div>`}
       ${attHtml ? `<div class="matts">${attHtml}</div>` : ''}
       ${mine && !editing ? `<div class="mactions"><button type="button" data-msg-edit="${esc(m.id)}">수정</button><button type="button" class="danger" data-msg-del="${esc(m.id)}">삭제</button></div>` : ''}
     </div>`;
@@ -1002,9 +1155,14 @@ export class ParkUI {
 
   /* ── 이벤트 ── */
   onClick(e){
-    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close],[data-collab-task],[data-more-msgs],[data-jump-new]');
+    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-mpick-toggle],[data-receipt],[data-receipt-close],[data-collab-task],[data-more-msgs],[data-jump-new]');
     if (!t) return;
     const d = t.dataset;
+    if (d.mpickToggle !== undefined){
+      /* v21: 한 줄 머리말을 누르면 칩 목록이 펼쳐지거나 접힌다 */
+      this.setMentionOpen(this.bodyEl.querySelector('[data-mention-picker]').classList.contains('collapsed'));
+      return;
+    }
     if (d.jumpNew !== undefined){
       /* 새 메시지 알약 — 지금 최하단으로 따라간다 */
       this._chatStick = true;
@@ -1075,6 +1233,15 @@ export class ParkUI {
     if (d.action === 'follow'){ if (this.view.type === 'char') this.scene.followCharacter(this.view.key); return; }
     if (d.action === 'overview'){ this.close(); return; }
     if (d.action === 'toss'){ this.manualToss(d.from); return; }
+  }
+
+  /* v21: 입력창에 @ 를 치면 접혀 있던 호출 대상 칩을 편다(모바일에서 특히 유용). */
+  onInput(e){
+    const t = e.target;
+    if (!t || !t.matches || !t.matches('textarea[data-compose]')) return;
+    const form = t.closest('form[data-form="chat"]');
+    if (!form) return;
+    if (/(^|\s)@$/.test(String(t.value || ''))) this.setMentionOpen(true);
   }
 
   onChange(e){

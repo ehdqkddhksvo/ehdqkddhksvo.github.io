@@ -2182,7 +2182,7 @@ function stopOffice(){
      (단, 입력창에 작성 중인 내용이 있으면 건드리지 않고 기다렸다가 창을 떠날 때/입력이 끝났을 때)
    · 데이터 자동 갱신 : 실시간 소켓이 끊긴 채로 남으면 REST 폴링으로 되살리고,
      탭으로 돌아오거나(visibilitychange) 네트워크가 복구되면 즉시 다시 읽는다 */
-const APP_VER = '20';
+const APP_VER = '21';
 function typingNow(){
   const el = document.activeElement;
   if (!el) return false;

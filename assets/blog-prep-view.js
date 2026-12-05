@@ -12,7 +12,7 @@
 import {
   buildPrepList, copyPayload, fetchSheetPayload, demoPayload, imageFileName, zipNameFor,
   extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION
-} from './blog-prep.js?v=20';
+} from './blog-prep.js?v=21';
 
 const LS_ENDPOINT = 'pickleBlogPrepEndpoint';
 const CFG_URL = 'blog-prep.config.json';

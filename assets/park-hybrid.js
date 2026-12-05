@@ -8,11 +8,11 @@
      말의 위치·크기·방향은 플레이트에서 측정한 트랙 경로(TRACK_PATH)를 따른다.
    ───────────────────────────────────────────────────────────── */
 import * as THREE from 'three';
-import { computeEnvironment } from './park-sky.js?v=20';
+import { computeEnvironment } from './park-sky.js?v=21';
 import { HorseSprite, RES as SPRITE_RES, shadowImage, HORSE_H_M, sheetInfo,
   headingAngle2D, spriteWidth, frameCount as horseFrameCount, portraitFile,
   pickHorseAngle, prefetchHorseAngle, clearPrefetch, markFirstPaint
-} from './park12-horse.js?v=20';
+} from './park12-horse.js?v=21';
 import {
   STAGE, TRACK_PATH, HORSE_IDENTITY, HORSE_FALLBACK, LANES, LABEL_ANCHORS, laneOffsets,
   VIEWS, VIEW_FOCUS, HORSE_SCALE_K, LAP_SECONDS, SHADOW_LEN, COURSE_PATH,
@@ -21,7 +21,7 @@ import {
   COURSE_PPM_MIN, COURSE_RAIL_EDGE, courseTune,
   courseFormation, courseRows, courseFrontLanes, courseBackLanes, courseSlotOrder, CAM_V,
   COURSE_FENCE_BANDS
-} from './park12-data.js?v=20';
+} from './park12-data.js?v=21';
 
 const DEG = Math.PI / 180;
 const STATUS_CLASS = { '업무 진행':'work', '협업 중':'collab', '휴식':'rest', '출발 대기':'wait', '출발 준비':'wait', '토큰 소진':'off', '업무 완료':'done', '대기':'wait', '업무 대행':'dep', '진행률 미확인':'wait' };
@@ -1439,11 +1439,18 @@ export class HybridScene {
     this.confMat.opacity = clamp(1 - this.confT / 1.6, 0, 1);
   }
 
+  /* v21: 드로어가 차지하는 폭 — ‘넓게 보기’면 실제 넓이(min(860, 70vw))만큼 스테이지를 비켜 준다 */
+  drawerW(vw){
+    const d = document.getElementById('drawer');
+    const wide = !!(d && d.classList.contains('wide') && !d.hidden);
+    return wide ? Math.min(860, Math.round(vw * 0.7)) : 424;
+  }
+
   /* ── 변환(팬·줌·패럴랙스) ── */
   applyTransform(instant = false){
     const vw = window.innerWidth, vh = window.innerHeight;
     const cover = this.view !== 'main';
-    const dw = document.body.classList.contains('has-drawer') && vw > 720 ? 424 : 0;
+    const dw = document.body.classList.contains('has-drawer') && vw > 720 ? this.drawerW(vw) : 0;
     const cw = vw - dw;
     /* v13g 마구간은 자체 정밀 합성 스테이지(.stg, 1586:992)를 쓴다 — 별도 배치. */
     if (cover && this.view === 'stable'){ this.applyStable(); return; }
@@ -1761,7 +1768,7 @@ export class HybridScene {
       return;
     }
     const vw = window.innerWidth, vh = window.innerHeight;
-    const dw = document.body.classList.contains('has-drawer') && vw > 720 ? 424 : 0;
+    const dw = document.body.classList.contains('has-drawer') && vw > 720 ? this.drawerW(vw) : 0;
     const cw = vw - dw;
     const s = this.s0 * this.zoom;
     const baseX = (cw - STAGE.w * s) / 2, baseY = (vh - STAGE.h * s) / 2;

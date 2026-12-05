@@ -743,3 +743,60 @@ body.has-dock #fbar{display:none}
   #drawer.club-kakao .mpick-note{margin-top:2px; font-size:8.5px; line-height:1.35}
   #drawer.club-kakao .atthint{display:none}
 }
+
+/* ─────────────────────────────────────────────────────────────
+   v21 — 클럽하우스 UX 폴리시 (park-ui.js)
+   ① 모바일 @호출 칩 기본 접힘(한 줄 토글) — 입력창 높이를 줄여 대화 공간을 넓힌다
+   ② 입력칸 font-size 16px — iOS Safari 탭 시 자동 줌인 방지
+   ③ PC ‘넓게 보기’ 토글(424px ↔ min(860px, 70vw))
+   ④ 메시지 본문 마크다운(표·굵게·인라인 코드)
+   ⑤ visualViewport(모바일 키보드) 대응 — 드로어 높이/바닥을 실제 보이는 영역에 맞춘다
+   ───────────────────────────────────────────────────────────── */
+
+/* ③ 드로어 헤더 — 넓게 보기 버튼 */
+#drawer .dhead-acts{display:flex;align-items:center;gap:8px;flex:none}
+#wideBtn{height:30px;padding:0 11px;border-radius:999px;font:600 11px/1 var(--font);color:#334149;
+  background:rgba(29,36,42,.06);border:1px solid rgba(29,36,42,.10);white-space:nowrap;cursor:pointer}
+#wideBtn:hover{background:rgba(29,36,42,.12)}
+#wideBtn[aria-pressed="true"]{background:#26313a;border-color:#26313a;color:#f6f1e6}
+#wideBtn[hidden]{display:none}
+#drawer.wide.club-kakao{width:min(860px, 70vw);transition:width .24s ease}
+#drawer.wide.club-kakao .msg{max-width:78%}
+#drawer.wide.club-kakao .mtext{font-size:13px}
+
+/* ① @호출 칩 — 머리말 한 줄이 곧 토글 버튼. 접히면 칩 목록(.mpick-body)만 사라진다 */
+.mpick-head{display:flex;align-items:center;width:100%;gap:8px;margin:0 0 6px;padding:0;
+  background:none;border:0;text-align:left;cursor:pointer;font:inherit;color:inherit;min-height:24px}
+.mpick-head b{font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#3f4b54}
+.mpick-head span{margin-left:auto;font-size:10px;color:#8b959c;font-variant-numeric:tabular-nums}
+.mpick .mpick-caret{font-style:normal;font-size:9px;color:#8b959c;transition:transform .16s ease}
+.mpick.collapsed .mpick-caret{transform:rotate(-90deg)}
+.mpick.collapsed .mpick-body{display:none}
+.mpick.collapsed{padding:7px 10px}
+.mpick.has-sel .mpick-head span{color:#255b78;font-weight:700;background:rgba(47,108,143,.1);padding:1px 7px;border-radius:999px}
+
+/* ② 입력칸 16px — iOS 자동 줌 방지(클럽하우스·운영본부·메시지 수정) */
+.compose textarea{font-size:16px;line-height:1.5}
+#drawer .medit textarea{font-size:16px;line-height:1.5}
+
+/* ④ 마크다운 표·굵게·인라인 코드 */
+#drawer.club-kakao .mtext .md-table{margin:6px 0;max-width:100%;overflow-x:auto;
+  border:1px solid rgba(29,36,42,.12);border-radius:9px;background:#fff}
+#drawer.club-kakao .mtext table{border-collapse:collapse;width:100%;font-size:11.5px;line-height:1.5;color:#222c33}
+#drawer.club-kakao .mtext th{background:rgba(47,108,143,.09);color:#22475c;font-weight:700;text-align:left}
+#drawer.club-kakao .mtext th,#drawer.club-kakao .mtext td{padding:5px 9px;border-bottom:1px solid rgba(29,36,42,.08);white-space:nowrap}
+#drawer.club-kakao .mtext tbody tr:last-child td{border-bottom:0}
+#drawer.club-kakao .mtext strong{font-weight:700;color:#15202a}
+#drawer.club-kakao .mtext code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;
+  background:rgba(47,108,143,.09);color:#255b78;padding:1px 5px;border-radius:5px}
+
+@media (max-width:860px){
+  #wideBtn{display:none !important}   /* 모바일은 드로어가 전체 폭 — 넓게 보기가 필요 없다 */
+  #wideBtn[hidden]{display:none}
+  /* ⑤ 모바일 키보드: 실제 보이는 영역(visualViewport)만큼만 드로어를 쓰고 가린 높이만큼 올린다.
+     --vvh/--vvb 는 park-ui.js applyViewport() 가 넣는다(없으면 78vh / 0 그대로). */
+  #drawer.club-kakao{
+    height:min(78vh, calc(var(--vvh, 100vh) - 10px));
+    bottom:var(--vvb, 0px);
+  }
+}
