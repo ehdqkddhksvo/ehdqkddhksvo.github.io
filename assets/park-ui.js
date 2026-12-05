@@ -14,8 +14,8 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=13m';
-import { portraitFile } from './park12-horse.js?v=13m';
+import * as D from './park-data.js?v=14';
+import { portraitFile } from './park12-horse.js?v=14';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
@@ -192,6 +192,12 @@ export class ParkUI {
       this.closeReceipt();
     });
     this.bodyEl.addEventListener('click', e => this.onClick(e));
+    /* 모바일 카드 전환 칩 띠는 #dBody 바깥(드로어 머리말 아래)이라 별도 위임이 필요하다. */
+    const csEl = document.getElementById('cstrip');
+    if (csEl) csEl.addEventListener('click', e => {
+      const btn = e.target.closest('[data-cstrip]');
+      if (btn) this.switchChar(btn.dataset.cstrip);
+    });
     this.bodyEl.addEventListener('submit', e => this.onSubmit(e));
     this.bodyEl.addEventListener('change', e => this.onChange(e));
     this.bodyEl.addEventListener('paste', e => this.onPaste(e));
@@ -458,6 +464,36 @@ export class ParkUI {
     else if (this.view.key === 'stable') this.renderStable();
     else if (this.view.key === 'hq') this.renderHQ();
     else if (this.view.key === 'club') this.renderClub();
+    this.renderCStrip(this.view.type === 'char' ? this.view.key : null);
+  }
+
+  /* Issue #3 ⑦ — 모바일에서 카드가 열린 뒤 다른 말로 전환하는 동선.
+     예전엔 말 히트박스(y≈520~730)가 드로어(아래 66%)에 덮이고 도크도 숨겨져
+     첫 선택 뒤에는 카드를 닫는 것 말고는 다른 비서로 갈 길이 없었다.
+     드로어 머리말 바로 아래에 말 전환 칩 띠를 고정한다(PC는 숨김). */
+  renderCStrip(activeKey){
+    const el = document.getElementById('cstrip');
+    if (!el) return;
+    if (!activeKey || !this.isCompact()){ el.hidden = true; el.innerHTML = ''; return; }
+    const chars = D.deriveCharacters();
+    el.innerHTML = chars.map(c => `<button type="button" class="cchip${c.key === activeKey ? ' on' : ''}" data-cstrip="${esc(c.key)}" aria-label="${esc(c.name)} 카드로 전환"${c.key === activeKey ? ' aria-current="true"' : ''}>
+      <i style="background:${c.silk};color:${c.silkFg || '#fff'}">${c.no}</i><span>${esc(c.name)}</span></button>`).join('');
+    el.hidden = false;
+    const on = el.querySelector('.cchip.on');
+    if (on && on.scrollIntoView) { try{ on.scrollIntoView({ block:'nearest', inline:'center' }); }catch(e){} }
+  }
+
+  /* 카드 → 카드 전환(모바일). 드로어를 닫았다 다시 열지 않고 내용만 바꾼다. */
+  switchChar(key){
+    if (!key) return;
+    clearTimeout(this._charTimer);
+    this.closeReceipt();
+    this.replyTo = null;
+    this.view = { type: 'char', key };
+    this.scene.setSelected(key);
+    if (this.isCompact()) this.scene.followCharacter(key);
+    this.showDrawer(true);
+    this.render();
   }
 
   setHead(kicker, title){
@@ -850,6 +886,7 @@ export class ParkUI {
       ${t && t.detail ? `<div class="p-sec"><span>업무 상세</span></div><p class="detail">${esc(t.detail).replace(/\n/g, '<br>')}</p>` : ''}
       ${t && t.subTasks.length ? `<div class="p-sec"><span>세부 진행</span><i>${t.subTasks.length}</i></div><ul class="subs">${t.subTasks.map(s => `<li><b>${esc(s.who || '—')}</b><span>${esc(s.title || '')}</span><em>${s.progress == null ? '미확인' : s.progress + '%'}</em></li>`).join('')}</ul>` : ''}
       ${c.status === 'collab' && c.collabTopic ? `<div class="p-note">클럽하우스에서 협업 중 · ${esc(c.collabTopic)}</div>` : ''}
+      ${c.collabStale ? `<div class="p-note">협업 신호 만료 · ${esc(c.collabTopic || '기록된 협업')}${c.collabSince ? ", " + esc(D.timeAgo(c.collabSince)) + ' 시작' : ''} — 24시간이 지나 상태·주행에 반영하지 않습니다</div>` : ''}
       ${hand ? `<div class="p-note toss">업무 인계 · ${esc(hand.from)} → ${esc(hand.to)} · ${esc(hand.title || '')} (${hand.progress == null ? '미확인' : hand.progress + '%'})</div>` : ''}
       <div class="actions">
         <button type="button" data-action="follow">말 따라가기</button>
@@ -861,9 +898,10 @@ export class ParkUI {
 
   /* ── 이벤트 ── */
   onClick(e){
-    const t = e.target.closest('[data-char],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close]');
+    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close]');
     if (!t) return;
     const d = t.dataset;
+    if (d.cstrip){ this.switchChar(d.cstrip); return; }
     if (d.mentionToggle){ this.toggleMention(d.mentionToggle); return; }
     if (d.receipt){ this.openReceipt(d.receipt); return; }
     if (d.receiptClose !== undefined){ this.closeReceipt(); return; }

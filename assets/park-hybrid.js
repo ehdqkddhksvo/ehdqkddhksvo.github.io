@@ -8,20 +8,20 @@
      말의 위치·크기·방향은 플레이트에서 측정한 트랙 경로(TRACK_PATH)를 따른다.
    ───────────────────────────────────────────────────────────── */
 import * as THREE from 'three';
-import { computeEnvironment } from './park-sky.js?v=13m';
+import { computeEnvironment } from './park-sky.js?v=14';
 import { HorseSprite, RES as SPRITE_RES, shadowImage, HORSE_H_M, sheetInfo,
   headingAngle2D, spriteWidth, frameCount as horseFrameCount, portraitFile,
   pickHorseAngle, prefetchHorseAngle, clearPrefetch, markFirstPaint
-} from './park12-horse.js?v=13m';
+} from './park12-horse.js?v=14';
 import {
   STAGE, TRACK_PATH, HORSE_IDENTITY, HORSE_FALLBACK, LANES, LABEL_ANCHORS, laneOffsets,
   VIEWS, VIEW_FOCUS, HORSE_SCALE_K, LAP_SECONDS, SHADOW_LEN, COURSE_PATH,
   COURSE_HORIZON_Y, COURSE_CAM_H, COURSE_LAP, PADDOCK_SPOTS, PADDOCK_AREA,
-  STABLE_BASE, STABLE_PATCH_DIR, STABLE_STALLS, stableOnFor,
+  STABLE_BASE, STABLE_PATCH_DIR, STABLE_STALLS, STABLE_STALLS_BY_DRAW, stableOnFor,
   COURSE_PPM_MIN, COURSE_RAIL_EDGE, courseTune,
   courseFormation, courseRows, courseFrontLanes, courseBackLanes, courseSlotOrder, CAM_V,
   COURSE_FENCE_BANDS
-} from './park12-data.js?v=13m';
+} from './park12-data.js?v=14';
 
 const DEG = Math.PI / 180;
 const STATUS_CLASS = { '업무 진행':'work', '협업 중':'collab', '휴식':'rest', '출발 대기':'wait', '출발 준비':'wait', '토큰 소진':'off', '업무 완료':'done', '대기':'wait', '업무 대행':'dep', '진행률 미확인':'wait' };
@@ -518,7 +518,11 @@ export class HybridScene {
       hit.innerHTML = `<i class="dot" style="background:${id.primary}"></i><span>${c.name}</span>`;
       hit.addEventListener('click', e => {
         e.stopPropagation();
-        if (this.onPick) this.onPick({ type: 'char', key: c.key });
+        /* Issue #3 ③ — 팈독 대기마는 44px 터치 박스가 서로 겹친다(자리 간격보다 박스가 크다).
+           DOM 순서상 마지막에 붙은 말(닷)이 늘 이겨서 "슈슈를 눌렀는데 닷 카드가 열리는"
+           오선택이 생겼다. 클릭 지점에서 **가장 가까운 말**을 고른다(거리 기반 판정). */
+        const key = this.nearestHitKey(e.clientX, e.clientY) || c.key;
+        if (this.onPick) this.onPick({ type: 'char', key });
       });
       hit.addEventListener('pointerenter', () => { r.hover = true; });
       hit.addEventListener('pointerleave', () => { r.hover = false; });
@@ -533,6 +537,20 @@ export class HybridScene {
       const r = this.racers[c.key];
       if (r) r.setState(c);
     });
+  }
+
+  /* 클릭 지점에서 가장 가까운 **보이는** 말의 키. 히트박스가 겹쳐도 사용자가 가리킨 말이 열린다.
+     반경(기본 110px) 밖이면 null — 빈 하늘을 누를 때 엉뚱한 말이 열리지 않는다. */
+  nearestHitKey(x, y, maxD = 110){
+    let best = null, bestD = maxD;
+    Object.entries(this.hits).forEach(([key, el]) => {
+      const r = this.racers[key];
+      if (!r || !r.visible) return;
+      const p = this.stageToScreen(r.u, r.v - 8);
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d <= bestD){ bestD = d; best = key; }
+    });
+    return best;
   }
 
   setSelected(key){
@@ -703,8 +721,13 @@ export class HybridScene {
     const nz = target;
     /* 초점이 화면 중앙(드로어 열림 보정 포함)에 오도록 팬 계산 */
     const vw = window.innerWidth, vh = window.innerHeight;
-    const cx = vw * (document.body.classList.contains('has-drawer') && vw > 720 ? 0.5 : 0.5);
-    const cy = vh * 0.5;
+    const drawer = document.body.classList.contains('has-drawer');
+    const compact = vw <= 860;
+    const cx = vw * 0.5;
+    /* Issue #3 ⑥ — 모바일 드로어는 화면 **아래 66%** 를 덮는다. 예전엔 cx·cy 가 둘 다 0.5라
+       보정이 무효여서, 따라가기로 확대한 말이 드로어 **뒤**에 가려졌다.
+       compact(≤860) + 드로어 열림이면 세로 초점을 화면 위쪽 띠(0~34vh) 끝자락(0.33vh)으로 올린다. */
+    const cy = vh * (compact && drawer ? 0.33 : 0.5);
     const s = s0 * nz;
     const baseX = (vw - STAGE.w * s) / 2, baseY = (vh - STAGE.h * s) / 2;
     const tx = cx - u * s - baseX;
@@ -783,8 +806,10 @@ export class HybridScene {
           const vw = window.innerWidth, vh = window.innerHeight;
           const s = this.s;
           const baseX = (vw - STAGE.w * s) / 2, baseY = (vh - STAGE.h * s) / 2;
+          /* 따라가기도 드로어가 덮은 영역을 피한다 — 모바일에서 말이 카드 뒤로 숨지 않게 */
+          const compact = vw <= 860, drawer = document.body.classList.contains('has-drawer');
           const tx = vw * 0.5 - r.u * s - baseX;
-          const ty = vh * 0.5 - r.v * s - baseY;
+          const ty = vh * (compact && drawer ? 0.33 : 0.5) - r.v * s - baseY;
           const c = this.clampPan(tx, ty, this.zoom);
           this.panX = lerp(this.panX, c.x, 1 - Math.pow(0.02, dt));
           this.panY = lerp(this.panY, c.y, 1 - Math.pow(0.02, dt));
@@ -889,6 +914,9 @@ export class HybridScene {
     const planRow = (r, side) => {
       const count = counts[r];
       if (!count) return null;
+      /* v14 — 줄 간격은 v13l 검증값 그대로 둔다(앞줄 말 키 × rowGap). 3줄이 되는 7·8두에서는
+         마지막 줄이 지평선(615) 위로 올라가 관중석에 서 보이는 결함이 있다(진행률·가림 문제와
+         맞바꿔야 해서 이번에는 손대지 않는다 — 보고서 §참고). */
       const vR = r === 0 ? vFront : vFront - r * gapK * hgtFront;
       const ppmR = coursePPM(vR);
       const halfR = 0.6 * ppmR;
@@ -1319,11 +1347,12 @@ export class HybridScene {
     let bx = (cw - STAGE.w * this.s) / 2;
     let by = (vh - STAGE.h * this.s) / 2;
     let x = bx + this.panX + this.parX, y = by + this.panY + this.parY;
-    /* 화면 밖 여백 방지 */
+    /* 화면 밖 여백 방지 (모바일 드로어가 덮은 아래 66%는 여백으로 보지 않는다 — Issue #3 ⑥) */
+    const drawerH = document.body.classList.contains('has-drawer') && vw <= 860 ? vh * 0.66 : 0;
     if (STAGE.w * this.s <= cw) x = (cw - STAGE.w * this.s) / 2 + this.parX;
     else x = clamp(x, cw - STAGE.w * this.s, 0);
     if (STAGE.h * this.s <= vh) y = (vh - STAGE.h * this.s) / 2 + this.parY;
-    else y = clamp(y, vh - STAGE.h * this.s, 0);
+    else y = clamp(y, vh - STAGE.h * this.s - drawerH, 0);
     /* 화면에 실제로 그려지는 크기만큼만 렌더한다(소프트웨어 GPU·모바일 부담 절감) */
     const wantPR = Math.min(this.isMobile ? 1.25 : 1.5, Math.max(0.5, (window.devicePixelRatio || 1) * this.s));
     if (!this._pr || Math.abs(wantPR - this._pr) > 0.12){
@@ -1397,13 +1426,19 @@ export class HybridScene {
       const q = this.stablePlace(z, tx, ty);
       return { x: q.x - q.x0, y: q.y - q.y0 };
     }
-    const dw = document.body.classList.contains('has-drawer') && vw > 720 ? 424 : 0;
+    const compact = vw <= 860;
+    const drawer = document.body.classList.contains('has-drawer');
+    const dw = drawer && vw > 720 ? 424 : 0;
     const cw = vw - dw;
+    /* Issue #3 ⑥ — 모바일은 드로어가 화면 아래 66% 를 덮는다. 예전 클램프는 스테이지 **아래끝을
+       화면 아래끝에 고정**해서, 팈독처럼 스테이지 아래쪽에 있는 말은 아무리 따라가도 드로어 뒤
+       (y≈460)에 머물렀다. compact + 드로어 열림에서는 드로어 높이만큼 더 위로 밀 수 있게 한다. */
+    const drawerH = drawer && compact ? vh * 0.66 : 0;
     const s = this.s0 * z;
     const baseX = (cw - STAGE.w * s) / 2, baseY = (vh - STAGE.h * s) / 2;
     let px = tx, py = ty;
     if (STAGE.w * s <= cw) px = 0; else px = clamp(px, cw - STAGE.w * s - baseX, -baseX);
-    if (STAGE.h * s <= vh) py = 0; else py = clamp(py, vh - STAGE.h * s - baseY, -baseY);
+    if (STAGE.h * s <= vh) py = 0; else py = clamp(py, vh - STAGE.h * s - baseY - drawerH, -baseY);
     return { x: px, y: py };
   }
 
@@ -1459,7 +1494,14 @@ export class HybridScene {
   }
 
   updateHits(){
-    Object.values(this.hits).forEach(el => { el.style.opacity = this.view === 'main' || this.view === 'course' ? '1' : '0'; });
+    /* Issue #3 ③ — 비로그인(locked) 화면은 말 스프라이트가 없는데 터치 박스만 팈독 자리에
+       몰려 있어(7개 전부 겹침) 공원 어디를 눌러도 엉뚱한 카드가 열렸다. 로그인 전에는 숨긴다. */
+    const locked = document.body.classList.contains('locked');
+    Object.values(this.hits).forEach(el => { el.style.opacity = (!locked && (this.view === 'main' || this.view === 'course')) ? '1' : '0'; });
+    if (locked){
+      Object.values(this.hits).forEach(el => { el.style.display = 'none'; });
+      return;
+    }
     Object.entries(this.hits).forEach(([key, el]) => {
       const r = this.racers[key];
       if (!r || !r.visible){ el.style.display = 'none'; return; }
@@ -1702,7 +1744,7 @@ function iconSvg(key){
 
 /* 내부 뷰 오버레이(실시간 데이터) — stage: 플레이트에 붙는 배지, screen: 화면 고정 카드 */
 /* ── v13g 마구간 기하 — 베이스(1586×992)와 패치가 같은 비율의 한 상자에 들어간다 ── */
-const STABLE_ASSET_VER = '13g';
+const STABLE_ASSET_VER = '14';
 function stgBaseBox(){
   const k = Math.min(STAGE.w / STABLE_BASE.w, STAGE.h / STABLE_BASE.h);
   const w = STABLE_BASE.w * k, h = STABLE_BASE.h * k;
@@ -1768,6 +1810,11 @@ function interiorHTML(key, v, data, opts = {}){
       return { st, c, on };
     });
     const onList = stalls.filter(x => x.on);
+    /* 겹침 그리기 순서 — 우측 줄은 반드시 닷 → 페페 → 코코볼 → 궁디(마지막).
+       가장 가까운 코코볼과 맞닿는 궁디 목을 마지막에 얹어야 얼굴이 가려지지 않는다. */
+    const byDraw = STABLE_STALLS_BY_DRAW
+      .map(st => stalls.find(x => x.st.stall === st.stall))
+      .filter(Boolean);
     const bb = stgBaseBox();
     const patch = ({ st, c, on }) => (c && on)
       ? `<button type="button" class="stallh" data-stall="${st.stall}" data-char="${esc(c.key)}" data-horse="${st.horse}"
@@ -1794,7 +1841,7 @@ function interiorHTML(key, v, data, opts = {}){
     return {
       stage: `<div class="stg" data-stalls="${onList.length}">
         <img class="stg-base" src="${esc(STABLE_BASE.src + '?v=' + STABLE_ASSET_VER)}" alt="" draggable="false">
-        ${stalls.map(patch).join('')}
+        ${byDraw.map(patch).join('')}
         ${stalls.map(badge).join('')}
       </div>`,
       screen: `<div class="ivcard stab"><div class="ivh"><span>STABLE · 마방</span><i>${STABLE_STALLS.length}마방 · ${demo && !forced ? '전시' : '사용'} ${onList.length}</i></div>
@@ -1844,7 +1891,7 @@ function interiorHTML(key, v, data, opts = {}){
       ? `${esc(lastH.from)} → ${esc(lastH.to)} · ${esc(lastH.title || '업무')} (${lastH.progress == null ? '미확인' : lastH.progress + '%'})`
       : '최근 인계 없음';
     return { stage: '', screen: `
-      <div class="monwall" role="group" aria-label="운영본부 비서 ${chars.length}인 모니터">
+      <div class="monwall" data-count="${chars.length}" role="group" aria-label="운영본부 비서 ${chars.length}인 모니터">
         <div class="monrow top">${top}</div>
         <div class="monrow bot">${bot}</div>
       </div>

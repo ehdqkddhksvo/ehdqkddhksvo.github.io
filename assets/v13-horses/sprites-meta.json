@@ -1,6 +1,6 @@
 {
- "version": "v13",
- "name": "PICKLE RACE PARK — 7마리 공식 외형 질주 스프라이트 (1024 · 6프레임 · 8방향)",
+ "version": "v13h",
+ "name": "PICKLE RACE PARK — 8마리 공식 외형 질주 스프라이트 (1024 · 6프레임 · 8방향)",
  "generated": "2026-12-03",
  "author": "슈슈",
  "approved_by": "최예은(대표님) 2026-12-03 「시안확인,진행시켜」",
@@ -3960,6 +3960,559 @@
     ],
     "framing": "정면 얼굴 클로즈업(눈높이) — 마구간에서 말을 클릭했을 때 상세 카드용"
    }
+  },
+  {
+   "id": "08_gungdi",
+   "no": 8,
+   "name": "궁디",
+   "en": "GUNGDI",
+   "coat": "#C69A5C",
+   "features": "벅스킨(따뜻한 황금빛 모래색 몸통 + 칠흑 갈기·꼬리·무릎 아래 검은 다리, 짙은 주둥이, 등줄기 음영, 흰 무늬 없음)",
+   "sheets": {
+    "front": "08_gungdi_front.png",
+    "front_3q": "08_gungdi_front_3q.png",
+    "front_3q_L": "08_gungdi_front_3q_L.png",
+    "side": "08_gungdi_side.png",
+    "side_L": "08_gungdi_side_L.png",
+    "back_3q": "08_gungdi_back_3q.png",
+    "back_3q_L": "08_gungdi_back_3q_L.png",
+    "back": "08_gungdi_back.png"
+   },
+   "angles": {
+    "front": {
+     "anchor_uv": [
+      0.5,
+      0.915
+     ],
+     "ground_y_px": 937.0,
+     "body_ref_cell_px": [
+      512.0,
+      438.5
+     ],
+     "cell_px_per_meter": 411.9,
+     "body_h_px": [
+      447.7,
+      504.9,
+      498.4,
+      517.0,
+      533.4,
+      512.9
+     ],
+     "bounce_px": [
+      -50.8,
+      6.5,
+      0.0,
+      18.5,
+      35.0,
+      14.4
+     ],
+     "source_scale_per_frame": [
+      0.84487,
+      0.90949,
+      0.88847,
+      0.86493,
+      0.89036,
+      0.85187
+     ],
+     "mirrored": false,
+     "frames": [
+      {
+       "index": 0,
+       "phase": "reach"
+      },
+      {
+       "index": 1,
+       "phase": "strike"
+      },
+      {
+       "index": 2,
+       "phase": "push"
+      },
+      {
+       "index": 3,
+       "phase": "fold"
+      },
+      {
+       "index": 4,
+       "phase": "suspension"
+      },
+      {
+       "index": 5,
+       "phase": "unfold"
+      }
+     ]
+    },
+    "front_3q": {
+     "anchor_uv": [
+      0.5,
+      0.915
+     ],
+     "ground_y_px": 937.0,
+     "body_ref_cell_px": [
+      512.0,
+      558.3
+     ],
+     "cell_px_per_meter": 313.0,
+     "body_h_px": [
+      340.7,
+      384.3,
+      378.7,
+      392.8,
+      405.3,
+      389.6
+     ],
+     "bounce_px": [
+      -37.9,
+      5.6,
+      0.0,
+      14.1,
+      26.6,
+      11.0
+     ],
+     "source_scale_per_frame": [
+      0.79477,
+      0.82026,
+      0.78079,
+      0.76165,
+      0.76592,
+      0.78354
+     ],
+     "mirrored": false,
+     "frames": [
+      {
+       "index": 0,
+       "phase": "reach"
+      },
+      {
+       "index": 1,
+       "phase": "strike"
+      },
+      {
+       "index": 2,
+       "phase": "push"
+      },
+      {
+       "index": 3,
+       "phase": "fold"
+      },
+      {
+       "index": 4,
+       "phase": "suspension"
+      },
+      {
+       "index": 5,
+       "phase": "unfold"
+      }
+     ]
+    },
+    "front_3q_L": {
+     "anchor_uv": [
+      0.5,
+      0.915
+     ],
+     "ground_y_px": 937.0,
+     "body_ref_cell_px": [
+      512.0,
+      558.3
+     ],
+     "cell_px_per_meter": 313.0,
+     "body_h_px": [
+      340.7,
+      384.3,
+      378.7,
+      392.8,
+      405.3,
+      389.6
+     ],
+     "bounce_px": [
+      -37.9,
+      5.6,
+      0.0,
+      14.1,
+      26.6,
+      11.0
+     ],
+     "source_scale_per_frame": [
+      0.79477,
+      0.82026,
+      0.78079,
+      0.76165,
+      0.76592,
+      0.78354
+     ],
+     "mirrored": true,
+     "frames": [
+      {
+       "index": 0,
+       "phase": "reach"
+      },
+      {
+       "index": 1,
+       "phase": "strike"
+      },
+      {
+       "index": 2,
+       "phase": "push"
+      },
+      {
+       "index": 3,
+       "phase": "fold"
+      },
+      {
+       "index": 4,
+       "phase": "suspension"
+      },
+      {
+       "index": 5,
+       "phase": "unfold"
+      }
+     ]
+    },
+    "side": {
+     "anchor_uv": [
+      0.5,
+      0.915
+     ],
+     "ground_y_px": 937.0,
+     "body_ref_cell_px": [
+      512.0,
+      617.7
+     ],
+     "cell_px_per_meter": 263.9,
+     "body_h_px": [
+      303.4,
+      340.8,
+      319.3,
+      331.1,
+      341.7,
+      328.5
+     ],
+     "bounce_px": [
+      -15.9,
+      21.5,
+      0.0,
+      11.9,
+      22.4,
+      9.2
+     ],
+     "source_scale_per_frame": [
+      0.75058,
+      0.7734,
+      0.71745,
+      0.74348,
+      0.73665,
+      0.74189
+     ],
+     "mirrored": false,
+     "frames": [
+      {
+       "index": 0,
+       "phase": "reach"
+      },
+      {
+       "index": 1,
+       "phase": "strike"
+      },
+      {
+       "index": 2,
+       "phase": "push"
+      },
+      {
+       "index": 3,
+       "phase": "fold"
+      },
+      {
+       "index": 4,
+       "phase": "suspension"
+      },
+      {
+       "index": 5,
+       "phase": "unfold"
+      }
+     ]
+    },
+    "side_L": {
+     "anchor_uv": [
+      0.5,
+      0.915
+     ],
+     "ground_y_px": 937.0,
+     "body_ref_cell_px": [
+      512.0,
+      617.7
+     ],
+     "cell_px_per_meter": 263.9,
+     "body_h_px": [
+      303.4,
+      340.8,
+      319.3,
+      331.1,
+      341.7,
+      328.5
+     ],
+     "bounce_px": [
+      -15.9,
+      21.5,
+      0.0,
+      11.9,
+      22.4,
+      9.2
+     ],
+     "source_scale_per_frame": [
+      0.75058,
+      0.7734,
+      0.71745,
+      0.74348,
+      0.73665,
+      0.74189
+     ],
+     "mirrored": true,
+     "frames": [
+      {
+       "index": 0,
+       "phase": "reach"
+      },
+      {
+       "index": 1,
+       "phase": "strike"
+      },
+      {
+       "index": 2,
+       "phase": "push"
+      },
+      {
+       "index": 3,
+       "phase": "fold"
+      },
+      {
+       "index": 4,
+       "phase": "suspension"
+      },
+      {
+       "index": 5,
+       "phase": "unfold"
+      }
+     ]
+    },
+    "back_3q": {
+     "anchor_uv": [
+      0.5,
+      0.915
+     ],
+     "ground_y_px": 937.0,
+     "body_ref_cell_px": [
+      512.0,
+      528.4
+     ],
+     "cell_px_per_meter": 337.7,
+     "body_h_px": [
+      408.6,
+      389.3,
+      411.2,
+      419.6,
+      433.0,
+      416.3
+     ],
+     "bounce_px": [
+      0.0,
+      -19.3,
+      2.6,
+      11.0,
+      24.4,
+      7.7
+     ],
+     "source_scale_per_frame": [
+      0.84459,
+      0.81726,
+      0.8478,
+      0.82878,
+      0.79683,
+      0.81022
+     ],
+     "mirrored": false,
+     "frames": [
+      {
+       "index": 0,
+       "phase": "reach"
+      },
+      {
+       "index": 1,
+       "phase": "strike"
+      },
+      {
+       "index": 2,
+       "phase": "push"
+      },
+      {
+       "index": 3,
+       "phase": "fold"
+      },
+      {
+       "index": 4,
+       "phase": "suspension"
+      },
+      {
+       "index": 5,
+       "phase": "unfold"
+      }
+     ]
+    },
+    "back_3q_L": {
+     "anchor_uv": [
+      0.5,
+      0.915
+     ],
+     "ground_y_px": 937.0,
+     "body_ref_cell_px": [
+      512.0,
+      528.4
+     ],
+     "cell_px_per_meter": 337.7,
+     "body_h_px": [
+      408.6,
+      389.3,
+      411.2,
+      419.6,
+      433.0,
+      416.3
+     ],
+     "bounce_px": [
+      0.0,
+      -19.3,
+      2.6,
+      11.0,
+      24.4,
+      7.7
+     ],
+     "source_scale_per_frame": [
+      0.84459,
+      0.81726,
+      0.8478,
+      0.82878,
+      0.79683,
+      0.81022
+     ],
+     "mirrored": true,
+     "frames": [
+      {
+       "index": 0,
+       "phase": "reach"
+      },
+      {
+       "index": 1,
+       "phase": "strike"
+      },
+      {
+       "index": 2,
+       "phase": "push"
+      },
+      {
+       "index": 3,
+       "phase": "fold"
+      },
+      {
+       "index": 4,
+       "phase": "suspension"
+      },
+      {
+       "index": 5,
+       "phase": "unfold"
+      }
+     ]
+    },
+    "back": {
+     "anchor_uv": [
+      0.5,
+      0.915
+     ],
+     "ground_y_px": 937.0,
+     "body_ref_cell_px": [
+      512.0,
+      475.1
+     ],
+     "cell_px_per_meter": 381.7,
+     "body_h_px": [
+      474.8,
+      434.6,
+      461.8,
+      479.0,
+      494.3,
+      475.2
+     ],
+     "bounce_px": [
+      13.0,
+      -27.3,
+      0.0,
+      17.2,
+      32.4,
+      13.4
+     ],
+     "source_scale_per_frame": [
+      0.89058,
+      0.86189,
+      0.88646,
+      0.89081,
+      0.84761,
+      0.87677
+     ],
+     "mirrored": false,
+     "frames": [
+      {
+       "index": 0,
+       "phase": "reach"
+      },
+      {
+       "index": 1,
+       "phase": "strike"
+      },
+      {
+       "index": 2,
+       "phase": "push"
+      },
+      {
+       "index": 3,
+       "phase": "fold"
+      },
+      {
+       "index": 4,
+       "phase": "suspension"
+      },
+      {
+       "index": 5,
+       "phase": "unfold"
+      }
+     ]
+    }
+   },
+   "idle": {
+    "file": "idle/08_gungdi_idle.png",
+    "size": [
+     1024,
+     1024
+    ],
+    "anchor_uv": [
+     0.5,
+     0.915
+    ],
+    "cell_px_per_meter": 402.5,
+    "pose": "standing (마구간 대기) — 정지 상태에서 애니메이션 재생 없이 1장만 사용"
+   },
+   "portrait": {
+    "file": "portraits/08_gungdi_face.png",
+    "size": [
+     512,
+     512
+    ],
+    "framing": "얼굴·갈기 상반신 3/4, 원형 아바타/상태 카드용 공통 프레임"
+   },
+   "portrait_front": {
+    "file": "portraits/08_gungdi_face_front.png",
+    "size": [
+     512,
+     512
+    ],
+    "framing": "정면 얼굴 클로즈업(눈높이) — 마구간에서 말을 클릭했을 때 상세 카드용"
+   }
   }
  ],
  "angle_select": {
@@ -3998,5 +4551,6 @@
   ],
   "mirror_rule": "front/back는 좌우 대칭이라 반전하지 않는다. 나머지는 phi<0 이면 _L 시트(수평 반전본, 안장천이 없어 위상 문제 없음)를 쓴다.",
   "hysteresis_deg": 4
- }
+ },
+ "note_08_gungdi": "08_gungdi(궁디 · 벅스킨)는 2026-12-05 대표님 확정 1안. 같은 규격(1024 셀 · 6프레임 · 8방향)."
 }

@@ -69,18 +69,35 @@ img{display:block}
   color:rgba(255,255,255,.92);background:rgba(16,22,27,.5);backdrop-filter:blur(10px);
   border:1px solid rgba(255,255,255,.12);white-space:nowrap;transition:opacity .7s ease,transform .7s ease;pointer-events:none}
 #hint.fade{opacity:0;transform:translate(-50%,8px)}
-#overviewBtn{position:fixed;right:22px;top:20px;height:36px;padding:0 16px;border-radius:999px;
+#overviewBtn{position:fixed;z-index:24;right:22px;top:20px;height:36px;padding:0 16px;border-radius:999px;
   background:rgba(252,250,245,.94);color:#253038;font-size:12px;font-weight:600;letter-spacing:.02em;
   box-shadow:0 6px 20px rgba(10,16,20,.22);border:1px solid rgba(255,255,255,.5);backdrop-filter:blur(10px)}
 #overviewBtn:hover{background:#fff}
 /* 드로어가 열리면 제목(.dhead)과 겹치지 않게 드로어 왼쪽으로 비켜난다 */
 body.drawer-open #overviewBtn{right:448px}
-#loginChip{position:fixed;right:22px;top:64px;height:34px;padding:0 14px;border-radius:999px;
+#loginChip{position:fixed;z-index:24;right:22px;top:64px;height:34px;padding:0 14px;border-radius:999px;
   background:rgba(20,27,33,.62);color:#f4efe4;font-size:11.5px;letter-spacing:.02em;
   border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(10px)}
 #loginChip:hover{background:rgba(20,27,33,.8)}
 #demoBadge{position:fixed;right:22px;top:64px;padding:6px 11px;border-radius:6px;font-size:10px;font-weight:700;letter-spacing:.12em;
   color:#f6edd9;background:rgba(122,74,43,.82);border:1px solid rgba(246,237,217,.25)}
+
+/* Issue #3 ⑦ — 모바일 카드 전환 칩 띠(드로어 머리말 아래, PC 숨김) */
+.cstrip{display:none}
+@media (max-width:860px){
+  .cstrip{flex:none; display:flex; align-items:center; gap:6px; padding:8px 12px 9px;
+    overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none;
+    border-bottom:1px solid var(--line); background:rgba(29,36,42,.03)}
+  .cstrip::-webkit-scrollbar{display:none}
+  .cstrip[hidden]{display:none}
+  .cstrip .cchip{flex:none; display:inline-flex; align-items:center; gap:4px; height:30px; padding:0 9px 0 4px;
+    border-radius:999px; background:rgba(255,255,255,.7); border:1px solid rgba(29,36,42,.12);
+    font:600 11px/1 var(--font); color:#33414a}
+  .cstrip .cchip i{width:18px; height:18px; border-radius:50%; display:grid; place-items:center;
+    font:700 9px/1 var(--font); font-style:normal}
+  .cstrip .cchip span{white-space:nowrap}
+  .cstrip .cchip.on{background:#26313a; border-color:#26313a; color:#fff}
+}
 
 /* ── 드로어 ── */
 #drawer{position:fixed;z-index:30;right:12px;top:12px;bottom:12px;width:424px;max-width:calc(100vw - 24px);
@@ -99,7 +116,7 @@ body.drawer-open #overviewBtn{right:448px}
 .dbody::-webkit-scrollbar-thumb{background:rgba(29,36,42,.16);border-radius:8px}
 
 .p-desc{margin:0 0 14px;font-size:12px;line-height:1.65;color:#5d6871}
-.p-note{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:rgba(169,133,79,.08);border:1px solid rgba(169,133,79,.16);font-size:11.5px;line-height:1.55;color:#6b5b45}
+.p-note{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:rgba(169,133,79,.08);border:1px solid rgba(169,133,79,.16);font-size:11.5px;line-height:1.55;color:#6b5b45;min-width:0;overflow-wrap:anywhere}
 .p-note.toss{background:rgba(47,108,143,.08);border-color:rgba(47,108,143,.18);color:#2f5b72}
 .p-sec{display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .p-sec span{font-size:11px;font-weight:700;letter-spacing:.08em;color:#39444c}
@@ -209,12 +226,16 @@ body.drawer-open #overviewBtn{right:448px}
 .charmeta .role{font-size:12.5px;font-weight:700;color:#222d34}
 .charmeta .duties{margin-top:3px;font-size:10.5px;line-height:1.5;color:#7c868d;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .facts{display:grid;gap:8px;margin:0}
-.facts div{display:grid;grid-template-columns:72px 1fr;gap:8px;align-items:baseline;padding-bottom:8px;border-bottom:1px dashed rgba(29,36,42,.09)}
+/* Issue #3 ⑤ — 모바일에서 긴 URL·경로 토큰이 있을 때 카드 오른쪽이 18px 잘렸다(#drawer overflow:hidden).
+   원인: 1fr 열의 최소 폭이 min-content(끊을 수 없는 가장 긴 토큰)로 고정.
+   → minmax(0,1fr) + min-width:0 + overflow-wrap:anywhere 로 줄바꿈을 허용한다. */
+.facts div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;align-items:baseline;padding-bottom:8px;border-bottom:1px dashed rgba(29,36,42,.09)}
 .facts dt{font-size:10.5px;color:#8b959c}
-.facts dd{margin:0;font-size:12px;color:#26313a;line-height:1.45}
-.detail{margin:8px 0 0;font-size:11.5px;line-height:1.65;color:#4d5962}
+.facts dd{margin:0;min-width:0;font-size:12px;color:#26313a;line-height:1.45;overflow-wrap:anywhere;word-break:break-word}
+.detail{margin:8px 0 0;min-width:0;font-size:11.5px;line-height:1.65;color:#4d5962;overflow-wrap:anywhere}
 .subs{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}
-.subs li{display:grid;grid-template-columns:52px 1fr auto;gap:8px;align-items:baseline;font-size:11.5px;color:#3f4c55}
+.subs li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:11.5px;color:#3f4c55}
+.subs li span{min-width:0;overflow-wrap:anywhere}
 .subs b{font-weight:600;color:#26313a;font-size:10.5px}
 .subs em{font-style:normal;font-size:10.5px;color:#7c868d}
 .actions{display:flex;gap:7px;margin-top:16px;flex-wrap:wrap}
@@ -290,12 +311,14 @@ body.drawer-open #overviewBtn{right:448px}
 .mpick-head span{font-size:10px;color:#8b959c;font-variant-numeric:tabular-nums}
 .mpick-chips{display:flex;flex-wrap:wrap;gap:4px}
 .mpchip{display:inline-flex;align-items:center;gap:3px;min-height:26px;padding:3px 9px;border-radius:999px;
-  font-size:11px;font-weight:600;color:#52606a;background:#fff;border:1px solid rgba(29,36,42,.12);
+  font-size:11px;font-weight:600;color:#3c4852;background:#fff;border:1px solid rgba(29,36,42,.12);
   white-space:nowrap;transition:background .12s,color .12s,border-color .12s}
 .mpchip:hover{border-color:rgba(29,36,42,.28)}
 .mpchip.on{background:#1e2a4a;border-color:#1e2a4a;color:#fff;box-shadow:0 1px 3px rgba(30,42,74,.22)}
 .mpchip.on::before{content:'✓';font-size:9.5px;line-height:1;margin-right:1px}
-.mpchip.unlinked{color:#7d878f;border-style:dashed}
+/* Issue #4 보너스 — 비선택 칩 글자가 흰 배경과 붙어 읽히지 않던 대비 문제:
+   본문 #52606a(6.4:1) → #3c4852(9.4:1), 연동 전 #7d878f(3.4:1) → #5f6a73(5.6:1). */
+.mpchip.unlinked{color:#5f6a73;border-style:dashed}
 .mpchip.unlinked i{font-style:normal;font-size:8.5px;font-weight:600;color:#9a6a3c;background:rgba(169,133,79,.13);padding:1px 4px;border-radius:4px}
 .mpchip.on.unlinked{color:#fff}
 .mpchip.on.unlinked i{color:#ffe9cf;background:rgba(255,255,255,.16)}

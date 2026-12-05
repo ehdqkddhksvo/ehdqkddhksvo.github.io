@@ -38,7 +38,7 @@ export const SPEC = {
 /* v13 앱 키 ↔ 공식 에셋 id */
 export const HORSE_ID = {
   popo: '01_popo', piti: '02_piti', shushu: '03_shushu', shudi: '04_shudi',
-  pepe: '05_pepe', cocoball: '06_cocoball', dot: '07_dot'
+  pepe: '05_pepe', cocoball: '06_cocoball', dot: '07_dot', gungdi: '08_gungdi'
 };
 const KEY_OF_ID = Object.fromEntries(Object.entries(HORSE_ID).map(([k, v]) => [v, k]));
 
@@ -51,11 +51,14 @@ const V13_PPM = {
   shudi:     { front: 382.6, front_3q: 371.5, front_3q_L: 348.4, side: 260.6, side_L: 261.6, back_3q: 369.9, back_3q_L: 394.5, back: 354.6 },
   pepe:      { front: 352.8, front_3q: 307.9, front_3q_L: 317.4, side: 240.7, side_L: 250.1, back_3q: 318.4, back_3q_L: 330.1, back: 305.5 },
   cocoball:  { front: 346.5, front_3q: 362.1, front_3q_L: 372.8, side: 257.3, side_L: 256.1, back_3q: 330.3, back_3q_L: 351.7, back: 386.1 },
-  dot:       { front: 379.1, front_3q: 354.1, front_3q_L: 377.8, side: 235.7, side_L: 239.8, back_3q: 367.2, back_3q_L: 366.5, back: 352.9 }
+  dot:       { front: 379.1, front_3q: 354.1, front_3q_L: 377.8, side: 235.7, side_L: 239.8, back_3q: 367.2, back_3q_L: 366.5, back: 352.9 },
+  /* 08_gungdi — 슈슈 납품 sprites-meta.json 실측값. side 좌우 극성은 다른 말과 동일
+     (알파 실측: side 무게중심 x=484, side_L=539 = 수평 반전, 차이 0px). */
+  gungdi:    { front: 411.9, front_3q: 313.0, front_3q_L: 313.0, side: 263.9, side_L: 263.9, back_3q: 337.7, back_3q_L: 337.7, back: 381.7 }
 };
 /* 마구간 정지 이미지의 cell_px_per_meter (idle/*_idle.png, meta horses[].idle) */
 export const V13_IDLE_PPM = {
-  popo: 409.9, piti: 412.4, shushu: 424.0, shudi: 413.2, pepe: 423.1, cocoball: 412.4, dot: 411.6
+  popo: 409.9, piti: 412.4, shushu: 424.0, shudi: 413.2, pepe: 423.1, cocoball: 412.4, dot: 411.6, gungdi: 402.5
 };
 /* 마구간 정지 이미지에서 머리(귀 끝·정수리)가 셀의 어디에 있는지 — 7장 픽셀 실측.
    hx·hy = 귀 끝의 셀 비율, anchor = 발굽 접지점(아래 기준).
@@ -323,7 +326,7 @@ export function idleHeadFile(key){ return `assets/v13-horses/idle-head/${HORSE_I
 /* v13f 마구간 빼꼼 — idle 원본과 **같은 1024² 좌표계**에서 등·엉덩이만 지운 컷아웃.
    문 위로 목과 얼굴만 나오고 몸통은 문 뒤(마방 안쪽 그늘)로 들어간다(대표 피드백
    "너무 이미지 잘라붙여넣은 것 같다"). tools/make_stable_peek.py 가 굽는다. */
-export function peekFile(key){ return `assets/v13-horses/peek/${HORSE_ID[key] || HORSE_ID.popo}_peek.webp?v=13m`; }
+export function peekFile(key){ return `assets/v13-horses/peek/${HORSE_ID[key] || HORSE_ID.popo}_peek.webp?v=14`; }
 
 /** 초상화 — front=false 3/4(클럽하우스·운영본부·프로필), front=true 정면(상세 카드) */
 export function portraitFile(key, front = false){

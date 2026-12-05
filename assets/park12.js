@@ -1,17 +1,17 @@
 /* ─────────────────────────────────────────────────────────────
    PICKLE RACE PARK · v12a 하이브리드 시작점
    실사 플레이트(L0) + 투명 WebGL 말 스프라이트(L2) + DOM 라벨/히트박스(L3)
-   — 비서 7인(2026-12-03 Issue #5)도 명단(D.CHARS)에서 그대로 들어온다.
+   — 비서 8인(v14: 닷·궁디 포함)도 명단(D.CHARS)에서 그대로 들어온다.
    로그인 게이트·데모 모드·실시간 데이터 계약은 v11 그대로 유지한다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=13m';
-import { HybridScene } from './park-hybrid.js?v=13m';
-import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=13m';
-import { ParkUI } from './park-ui.js?v=13m';
+import * as D from './park-data.js?v=14';
+import { HybridScene } from './park-hybrid.js?v=14';
+import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=14';
+import { ParkUI } from './park-ui.js?v=14';
 import { laneOffsets, courseLaneOffsets, STABLE_STALLS, stableOnFor, COURSE_TUNE, COURSE_FORMATION,
-  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=13m';
+  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=14';
 
-const APP_VER = '13m';
+const APP_VER = '14';
 const qs = new URLSearchParams(location.search);
 const DEMO = qs.get('demo') === '1';
 const TOD = qs.get('tod') || 'auto';

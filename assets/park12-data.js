@@ -284,14 +284,18 @@ export const COURSE_LAP = 22;
    v13d: 건물 처마·벽 위(공중)에 뜨던 자리를 버리고, **오른쪽 흰 울타리 안 모래 패독 바닥**으로 옮겼다.
    크기(h)는 그 자리의 흰 목책 높이(1.3m ≈ 20px)에서 역산한 실축척이다 — 말 1.6m ≈ 24~26px.
    (예전 h 34~42 는 목책의 2.5배라 건물 원근과 어긋나 '거대한 말이 떠 있는' 것처럼 보였다.)
-   뒤쪽 줄(v 작은 쪽)이 작고 앞쪽 줄이 크다. 7명(및 동적 인원)까지 이 안에서 설 수 있다. */
+   뒤쪽 줄(v 작은 쪽)이 작고 앞쪽 줄이 크다. 8명(및 동적 인원)까지 이 안에서 설 수 있다.
+   v14: 7자리 → **8자리 3/3/2** — 예전에는 8번째 대기마가 7번째 자리에 그대로 겹쳐
+   (864,862 동일 좌표) 한 마리가 완전히 가려졌다. 자리 간격도 40px 이상으로 벌려
+   44px 터치 박스가 겹치지 않게 한다. */
 export const PADDOCK_SPOTS = [
-  { u: 845, v: 812, h: 22, face: -1 },   /* 안쪽(먼) 줄 */
-  { u: 885, v: 810, h: 22, face: 1 },
-  { u: 815, v: 838, h: 24, face: 1 },    /* 가운데 줄 */
+  { u: 806, v: 812, h: 22, face: -1 },   /* 안쪽(먼) 줄 — 3자리 (v14: 7→8인 확장) */
+  { u: 858, v: 810, h: 22, face: 1 },
+  { u: 910, v: 812, h: 22, face: 1 },
+  { u: 812, v: 838, h: 24, face: 1 },    /* 가운데 줄 — 3자리 */
   { u: 858, v: 836, h: 24, face: -1 },
-  { u: 900, v: 838, h: 24, face: 1 },
-  { u: 822, v: 864, h: 26, face: -1 },   /* 앞(가까운) 줄 */
+  { u: 904, v: 838, h: 24, face: 1 },
+  { u: 822, v: 864, h: 26, face: -1 },   /* 앞(가까운) 줄 — 2자리 */
   { u: 864, v: 862, h: 26, face: 1 }
 ];
 /* 패독 흙바닥 경계(스테이지 px) — 말이 울타리 밖으로 나가지 않게 하는 클램프용 */
@@ -336,7 +340,15 @@ export const HORSE_IDENTITY = {
             coat:'#26292F', coatShadow:'#14161A', mane:'#0D0E12', hoof:'#08090B', sock:null,
             tack:{ saddle:'#0B1220', pad:'#EDF1F6', stitch:'#FFFFFF', bridle:'#0B1220' },
             mark:'pinto', markColor:'#EDF1F6',
-            plate:{ bg:'#0B1220', fg:'#FFFFFF' } }
+            plate:{ bg:'#0B1220', fg:'#FFFFFF' } },
+  /* 8번째 — 궁디(벅스킨). 2026-12-05 대표님 확정 1안. 공식 시트 08_gungdi 의 실제 모색:
+     따뜻한 황금빛 모래색 몸통 + 칠흑 갈기·꼬리 · 무릎 아래 검은 다리 · 등줄기 음영.
+     기존 7인 중 유일한 '검은 포인트의 황금빛'이라 팔로미노(페페)와도 구분된다. */
+  gungdi: { key:'gungdi', name:'궁디', horse:'Gungdi', no:8, primary:'#0D9488',
+            coat:'#C69A5C', coatShadow:'#A47B41', mane:'#141210', hoof:'#0A0A0A', sock:null,
+            tack:{ saddle:'#0F766E', pad:'#0D9488', stitch:'#CCFBF1', bridle:'#0F766E' },
+            mark:'buckskin', markColor:'#141210',
+            plate:{ bg:'#0F766E', fg:'#CCFBF1' } }
 };
 export const HORSE_FALLBACK = {
   key:'unknown', name:'비서', horse:'—', no:0, primary:'#9CA3AF',
@@ -377,14 +389,15 @@ export const VIEWS = {
   club:   { plate:'assets/plates/interior-club.webp',   kicker:'CLUBHOUSE',   title:'클럽하우스',       ops:'chat' }
 };
 
-/* ── v13g 마구간 — 1586×992 실사 베이스 + 미리 합성된 7마방 말 패치 ──────────
+/* ── v13g 마구간 — 1586×992 실사 베이스 + 미리 합성된 마방 말 패치 (v14: 8마방) ──────────
    대표님 지시(2026-12-04, v13g 패키지): 마구간을 **정밀 패치 합성**으로 바꾼다.
    베이스(interior-stable.webp)는 말 0마리·UI 텍스트 0인 16:10 실사 사진이고,
    마방마다 말 머리+목(+반벽 나무 문·황동 U자 바·랜턴 림라이트·그림자)이 **한 장에 구워진**
    패치 PNG 를 place.uvPct 좌표에 1:1로 얹는다.
    · 축소·이동·반전·brightness/sepia 필터·clip-path 를 걸지 않는다(패치에 이미 다 들어 있다).
    · ON/OFF 는 해당 패치 <img> 의 display 토글 하나뿐이다.
-   · 배치: 좌 4칸(앞→뒤 포포·피티·슈슈·슈디) / 우 3칸(앞→뒤 코코볼·페페·닷).
+   · 배치: 좌 4칸(앞→뒤 포포·피티·슈슈·슈디) / 우 4칸(앞→뒤 코코볼·궁디·페페·닷).
+     8번째(궁디)는 베이스를 바꾸지 않고 **페페와 코코볼 사이의 빈 마방**에 얹는다(A안).
    · x/y/w/h 는 베이스 대비 %(1586×992). 컨테이너 비율만 1586/992 로 두면 그대로 겹친다. */
 export const STABLE_BASE = { w: 1586, h: 992, src: 'assets/plates/interior-stable.webp' };
 export const STABLE_PATCH_DIR = 'assets/v13-horses/stalls/';
@@ -395,10 +408,21 @@ export const STABLE_STALLS = [
   { stall: 4, key: 'shudi',    horse: '04_shudi',    name: '슈디',   side: 'left',  x: 42.371, y: 33.266, w: 6.494,  h: 16.835, px: [672, 330, 103, 167] },
   { stall: 5, key: 'cocoball', horse: '06_cocoball', name: '코코볼', side: 'right', x: 83.291, y: 14.718, w: 16.709, h: 42.137, px: [1321, 146, 265, 418] },
   { stall: 6, key: 'pepe',     horse: '05_pepe',     name: '페페',   side: 'right', x: 71.627, y: 24.798, w: 12.169, h: 32.056, px: [1136, 246, 193, 318] },
-  { stall: 7, key: 'dot',      horse: '07_dot',      name: '닷',     side: 'right', x: 62.799, y: 24.798, w: 9.332,  h: 32.056, px: [996, 246, 148, 318] }
+  { stall: 7, key: 'dot',      horse: '07_dot',      name: '닷',     side: 'right', x: 62.799, y: 24.798, w: 9.332,  h: 32.056, px: [996, 246, 148, 318] },
+  /* 8번째 — 궁디. 베이스(interior-stable.webp)는 **교체하지 않고**, 우측 줄 안쪽에서 3번째
+     빈 마방(페페와 코코볼 사이)에 패치만 얹는다(A안). 좌표는 슈슈 납품 stall-meta.json 그대로. */
+  { stall: 8, key: 'gungdi',   horse: '08_gungdi',   name: '궁디',   side: 'right', x: 77.554, y: 27.923, w: 11.16,  h: 25.0,   px: [1230, 277, 177, 248] }
 ];
+/* 겹침 그리기 순서 — 좌측 줄은 서로 가리지 않으므로 1~4 그대로, 우측 줄은
+   **닷 → 페페 → 코코볼 → 궁디** 순서로 얹어야 가장 가까운 코코볼이 궁디 얼굴을 가리지 않는다.
+   (슈슈 납품 `stall-meta.json` renderOrder.right 와 같은 규칙) */
+export const STABLE_DRAW_ORDER = [1, 2, 3, 4, 7, 6, 5, 8];
+export const STABLE_STALLS_BY_DRAW = STABLE_DRAW_ORDER
+  .map(n => STABLE_STALLS.find(s => s.stall === n))
+  .filter(Boolean)
+  .concat(STABLE_STALLS.filter(s => !STABLE_DRAW_ORDER.includes(s.stall)));
 /* 마방 ON/OFF — 대기·휴식·토큰 소진이면 마방에 있고(ON), 트랙 주행 중이면 없다(OFF).
-   데모는 7칸 전부 ON(패키지 README 권장: "기본 상태는 7칸 전부 ON"). 실제 운영 모드에서는
+   데모는 8칸 전부 ON(패키지 README 권장: "기본 상태는 마방 전부 ON"). 실제 운영 모드에서는
    상태를 따른다 — 달리는 말이 마방에 서 있으면 그게 더 어긋난다. */
 export function stableOnFor(status, demo){
   if (demo) return true;

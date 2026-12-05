@@ -311,7 +311,9 @@ body.is-night #stageShade{background:linear-gradient(180deg,rgba(2,5,12,.44) 0%,
 @media (min-width:861px){
   body.has-drawer .monwall{right:452px; padding:9.5vh 1.4vw 14.5vh}
 }
-/* 드로어 + 1200~1609: 3 + 2 + 2 (4열은 너무 좁고, 3열은 업무 제목이 두 줄로 읽힌다) */
+/* 드로어 + 1200~1609: 3 + 2 + 2 (기존 7인). 8인은 3 + 3 + 2 로 자동 배치한다
+   (인원수 무관 규칙 — data-count 기준). 예전엔 7개 카드에만 명시 배치가 있어
+   8번째 카드가 1/6 폭 슬리버(124~148px)로 찌그러졌다. */
 @media (min-width:1200px) and (max-width:1609px){
   body.has-drawer .monrow{display:contents}
   body.has-drawer .monwall{display:grid; grid-template-columns:repeat(6,1fr); grid-auto-rows:1fr; gap:.8vw}
@@ -323,13 +325,21 @@ body.is-night #stageShade{background:linear-gradient(180deg,rgba(2,5,12,.44) 0%,
   body.has-drawer .monrow.bot .mon12:nth-child(1){grid-column:4 / span 3; grid-row:2}
   body.has-drawer .monrow.bot .mon12:nth-child(2){grid-column:1 / span 3; grid-row:3}
   body.has-drawer .monrow.bot .mon12:nth-child(3){grid-column:4 / span 3; grid-row:3}
+  /* 8인 — 위의 7인 전용 명시 배치를 풀고 6열 안에서 2칸씩 자동 흐름(3+3+2).
+     기존 규칙(`.monrow.top .mon12:nth-child(n)`)보다 명시도가 높아야 하므로 .monrow 를 포함한다. */
+  body.has-drawer .monwall[data-count="8"] .monrow .mon12{grid-column:auto / span 2; grid-row:auto}
+  /* 7·8번째는 아래 줄(bot)의 3·4번째 칸이다 — nth-child 는 부모(.monrow) 기준이다. */
+  body.has-drawer .monwall[data-count="8"] .monrow.bot .mon12:nth-child(3),
+  body.has-drawer .monwall[data-count="8"] .monrow.bot .mon12:nth-child(4){grid-column:auto / span 3}
 }
-/* 드로어 + 좁은 화면(861~1199): 3열은 글자가 뭉개진다 → 2열 4줄, 7번째는 한 줄 */
+/* 드로어 + 좁은 화면(861~1199): 3열은 글자가 뭉개진다 → 2열, 홀수 마지막 카드는 한 줄.
+   인원수 무관 규칙(:last-child:nth-child(odd))이라 8인에서는 2×4 로 딱 떨어지고
+   예전 7인 동작(7번째 한 줄)은 그대로다. */
 @media (min-width:861px) and (max-width:1199px){
   body.has-drawer .monrow{display:contents}
   body.has-drawer .monwall{display:grid; grid-template-columns:repeat(2,1fr); grid-auto-rows:1fr; gap:10px; padding:9vh 12px 14vh}
   body.has-drawer .monrow .mon12{width:auto; min-height:0}
-  body.has-drawer .monrow.bot .mon12:nth-child(3){grid-column:1 / -1}
+  body.has-drawer .monrow .mon12:last-child:nth-child(odd){grid-column:1 / -1}
   body.has-drawer .monbar2 .mb-right{display:none}
   body.has-drawer .monbar2{font-size:9.5px; gap:7px; padding:5px 10px}
 }
@@ -381,7 +391,7 @@ body.has-drawer .monbar2{right:452px}
   .monrow{display:contents}
   .monrow .mon12{width:auto; min-height:112px; border-radius:11px}
   .monrow .mon12:nth-child(1), .monrow .mon12:nth-child(2){min-height:118px}
-  .monrow.bot .mon12:nth-child(3){grid-column:1 / -1; min-height:104px}
+  .monrow .mon12:last-child:nth-child(odd){grid-column:1 / -1; min-height:104px}
   .montop{padding:0; gap:3px}
   .montop b{font-size:11.5px; flex:0 0 auto}
   .montop .chip{font-size:7.5px; padding:0 3px; min-width:0; overflow:hidden; text-overflow:ellipsis}

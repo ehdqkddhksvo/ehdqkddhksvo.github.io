@@ -24,7 +24,10 @@ export const ALLOW_EMAILS = [
 /* ── 출전 명단 (중복 생성 금지: 이 배열이 유일한 원본)
    슈슈 「비서 6인 시각 아이덴티티 & 연출 모션 가이드 v1.0」 §2 팔레트 그대로 ──
    2026-12-03 Issue #5: 닷(dot)을 정식 7번째 비서로 추가한다. 6인은 그대로 유지하고,
-   배열 길이를 세는 코드(트랙 레인·마방·카운트)는 모두 이 배열에서 파생한다. ── */
+   배열 길이를 세는 코드(트랙 레인·마방·카운트)는 모두 이 배열에서 파생한다.
+   2026-12-05 v14: 궁디(gungdi)를 정식 8번째 비서로 추가한다(공식 시트 08_gungdi · 벅스킨).
+   명단 길이를 쓰는 코드(경마장 대형·마구간 마방·운영본부 모니터·패독 자리)는 전부
+   이 배열에서 파생하므로, 여기 한 건을 더하면 화면 전체가 8인으로 따라온다. ── */
 export const CHARS = [
   { key:'popo', name:'포포', horse:'King', no:1, emoji:'🐣',
     primary:'#F2B705', deep:'#1E2A4A', accent:'#FFF7DB',
@@ -68,8 +71,9 @@ export const CHARS = [
     silk:'#F97316', silkAlt:'#6B4226', silkFg:'#2A1608', plate:{ bg:'#FFF3E0', fg:'#6B4226' },
     coat:'#5A3A24', mane:'#241610', hoof:'#141010', sock:'#F5F0E6',
     tack:{ saddle:'#6B4226', pad:'#F97316', stitch:'#FFF3E0' },
-    sig:'socks', build:1.06, neck:1.12, division:'사업운영',
-    role:'사업 운영 · 개인 비서', duties:'개인·여행 일정 · 매장 운영·리뷰 · 가계·생활 업무' },
+    sig:'socks', build:1.06, neck:1.12, division:'경영생활관리팀',
+    role:'경영생활관리팀장',
+    duties:'매장 경영(도미노피자 금촌점) · 인사·근태·채용·교육 · 급여·정산 · 재무·손익·가계부 · 개인·가족 일정 · 여행(항공·숙소·교통) · 생활용품 최저가 · 이메일·환불·예약 행정' },
   /* 7번째 비서 — 전략기획본부. 피티와 협업하되 조사는 중복하지 않고,
      지속 조사·자료 축적·독립 교차검증·업무 추적을 맡는다.
      색: 기존 6인(금·라벤더·청회·에메랄드·적·주황)과 겹치지 않는 흑백 모노크롬 '잉크' 톤. */
@@ -83,25 +87,32 @@ export const CHARS = [
     duties:'지속 조사 · 자료 축적 · 독립 교차검증 · 업무 추적 (신규 자영업 수익사업 조사 우선)',
     worksWith:['피티'],
     /* 업무 전달 경로 — 연결만으로 자동 실행된다고 가정하지 않는다(실증 전 수동 전달). */
-    dispatch:{ channel:'회의실 멘션(@닷 · @dot)', auto:false, github:'미실증' } }
+    dispatch:{ channel:'회의실 멘션(@닷 · @dot)', auto:false, github:'미실증' } },
+  /* 8번째 비서 — 실행지원팀. 키링(모바일 AI 비서 앱) 기반으로 전화·예약·문의·해지 같은
+     **외부 실행**을 맡는다. 2026-12-05 대표님이 모색 1안(벅스킨)을 확정했고 공식 시트
+     `08_gungdi` 가 v13h 로 납품되어 경마장·마구간에 그대로 세운다.
+     색: 기존 7인(금·라벤더·청회·에메랄드·적·주황·잉크)과 겹치지 않는 청록(teal).
+     v13m 클럽하우스 칩에서 쓰던 색을 그대로 이어 가 두 화면의 인상이 어긋나지 않게 한다.
+     (build 1.02 — 앞줄에 서도 옆 말을 덮지 않는 크기. 프리플라이트 실측 권고 ≤1.06) */
+  { key:'gungdi', name:'궁디', horse:'Gungdi', no:8, emoji:'🔑',
+    primary:'#0D9488', deep:'#0F766E', accent:'#CCFBF1',
+    silk:'#0D9488', silkAlt:'#CCFBF1', silkFg:'#FFFFFF', plate:{ bg:'#0F766E', fg:'#CCFBF1' },
+    coat:'#C69A5C', mane:'#141210', hoof:'#0A0A0A', sock:null,
+    tack:{ saddle:'#0F766E', pad:'#0D9488', stitch:'#CCFBF1' },
+    sig:'buckskin', build:1.02, neck:1.04, division:'실행지원팀',
+    role:'실행지원팀장',
+    duties:'전화·예약·문의·해지 등 외부 업무 실행 · 업체·기관 연락 및 일정 조율 · 실행 결과 보고',
+    /* 업무 전달 경로 — 키링 앱 수신 연동 전이므로 자동 실행이 아니다(수동 전달). */
+    dispatch:{ channel:'키링 앱(수신 연동 전)', auto:false, github:'미연동' } }
 ];
-/* ── 8번째 비서 궁디 (Issue #4 · 2026-12-05 대표님 승인) ─────────────
-   키링 AI 비서. 아직 클럽하우스 수신 확인(ack) 연동 전이므로 경마장·마구간의
-   말/에셋 명단(CHARS)에는 넣지 않고, 멘션 선택과 수신 확인 명단에만 넣는다.
-   ackLinked:false → 화면에서 '확인 불가'. 연동 전 비서를 확인된 것처럼
-   표시하지 않는다(허위 완료 금지).
-   기존 7인은 수신 확인 이벤트 helper(recordAck)로 자기 확인을 남길 수 있는
-   명단으로 본다. 자동 기동 여부(dispatch.auto)와는 별개다.            ── */
-export const GUNGDI = {
-  key:'gungdi', name:'궁디', horse:'', no:8, emoji:'🔑',
-  primary:'#0D9488', deep:'#0F766E', accent:'#CCFBF1',
-  silk:'#0D9488', silkAlt:'#CCFBF1', silkFg:'#FFFFFF', plate:{ bg:'#0F766E', fg:'#CCFBF1' },
-  division:'실행지원팀', role:'실행지원팀장', duties:'전화·예약·문의·해지·외부 업무 실행',
-  dispatch:{ channel:'키링 앱(수신 연동 전)', auto:false, github:'미연동' },
-  ackLinked:false, integrated:false
-};
-/* 클럽하우스 멘션·수신 확인의 8인 명단. CHARS(7인)는 경마공원 렌더 명단으로 그대로 둔다. */
-export const MENTION_ROSTER = [...CHARS.map(c => ({ ...c, ackLinked:true, integrated:true })), GUNGDI];
+/* ── 8번째 비서 궁디의 클럽하우스 표현 (Issue #4 · 2026-12-05) ─────────────
+   CHARS 의 궁디 항목에 **수신 확인 연동 상태**만 덧붙인다. 아직 클럽하우스 수신 확인(ack)
+   연동 전이므로 ackLinked:false → 화면에서 '확인 불가'. 연동 전 비서를 확인된 것처럼
+   표시하지 않는다(허위 완료 금지). 기존 7인은 recordAck 로 자기 확인을 남길 수 있다.
+   자동 기동 여부(dispatch.auto)와는 별개다.                              ── */
+export const GUNGDI = Object.assign({}, CHARS.find(c => c.key === 'gungdi'), { ackLinked:false, integrated:false });
+/* 클럽하우스 멘션·수신 확인의 8인 명단 — 순서는 경마공원 명단(1~8)과 같다. */
+export const MENTION_ROSTER = [...CHARS.filter(c => c.key !== 'gungdi').map(c => ({ ...c, ackLinked:true, integrated:true })), GUNGDI];
 export const ROSTER_BY_NAME = Object.fromEntries(MENTION_ROSTER.map(c => [c.name, c]));
 export const ROSTER_BY_KEY = Object.fromEntries(MENTION_ROSTER.map(c => [c.key, c]));
 export function rosterOf(v){
@@ -135,6 +146,8 @@ const OWNER_ALIAS = {
   'pepe':'페페','페페':'페페','cocoball':'코코볼','코코볼':'코코볼',
   /* 7번째 — 앱 키(dot)와 한글 이름(닷), 영문 표기(Dot)를 같은 사람으로 본다. */
   'dot':'닷','닷':'닷',
+  /* 8번째 — 궁디(키링). 영문 키/이름 표기 모두 같은 비서. */
+  'gungdi':'궁디','궁디':'궁디','gung':'궁디',
   'ceo':'대표','대표':'대표','대표님':'대표','예은님':'대표'
 };
 export function normPerson(v){
@@ -415,12 +428,30 @@ function demoDel(path){
 }
 
 /* 원격 쓰기는 로그인 후 'live' 상태에서만 */
+/* ── REST 폴백의 인증 토큰 (Issue #3 · v14) ────────────────────────────
+   SDK 없이 도는 폴백(`fetch`)은 예전에 `?auth=` 를 붙이지 않아, RTDB 보안 규칙이
+   `auth != null` 로 조여지면 401 로 조용히 실패하게 된다. 쓰기·삭제·읽기 폴백 모두
+   로그인 사용자의 ID 토큰을 붙인다(토큰이 없으면 예전과 같이 익명 요청).
+   ※ 보안 규칙 자체는 이번에 배포하지 않는다 — 준비만 해 둔다. */
+export async function idToken(){
+  try{
+    const fb = window.firebase;
+    const u = fb && fb.auth && fb.auth().currentUser;
+    if (!u) return '';
+    return await u.getIdToken();
+  }catch(e){ return ''; }
+}
+export async function restUrl(path){
+  const tok = await idToken();
+  return DB_URL + '/' + ROOT + '/' + path + '.json' + (tok ? '?auth=' + encodeURIComponent(tok) : '');
+}
+
 export async function write(path, val){
   if (demoMode()){ demoSet(path, val); return; }
   if (store.mode !== 'live') throw new Error('write blocked (' + store.mode + ')');
   const r = dbRef(path);
   if (r){ await r.set(val); return; }
-  const res = await fetch(DB_URL + '/' + ROOT + '/' + path + '.json', { method:'PUT', body: JSON.stringify(val) });
+  const res = await fetch(await restUrl(path), { method:'PUT', body: JSON.stringify(val) });
   if (!res.ok) throw new Error('write ' + res.status);
 }
 export async function patch(path, val){
@@ -428,7 +459,7 @@ export async function patch(path, val){
   if (store.mode !== 'live') throw new Error('patch blocked (' + store.mode + ')');
   const r = dbRef(path);
   if (r){ await r.update(val); return; }
-  const res = await fetch(DB_URL + '/' + ROOT + '/' + path + '.json', { method:'PATCH', body: JSON.stringify(val) });
+  const res = await fetch(await restUrl(path), { method:'PATCH', body: JSON.stringify(val) });
   if (!res.ok) throw new Error('patch ' + res.status);
 }
 export async function remove(path){
@@ -436,7 +467,7 @@ export async function remove(path){
   if (store.mode !== 'live') throw new Error('remove blocked (' + store.mode + ')');
   const r = dbRef(path);
   if (r){ await r.remove(); return; }
-  const res = await fetch(DB_URL + '/' + ROOT + '/' + path + '.json', { method:'DELETE' });
+  const res = await fetch(await restUrl(path), { method:'DELETE' });
   if (!res.ok) throw new Error('remove ' + res.status);
 }
 export const newId = () => '-' + nowMs().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -456,8 +487,21 @@ export function startPresence(){
    업무 데이터 → 캐릭터 상태
    실제 저장값만 사용. 없으면 null(미확인).
    ═══════════════════════════════════════════════════════════════ */
+/* assistants 키 정합성 (Issue #3 ⑧) — 예전에 만들어진 중복 키를 정식 키로 본다.
+   minho→shushu, pity→piti. 같은 이름의 레코드가 둘 이상이면 **정식 키 레코드**를 고른다
+   (사전순으로 minho 가 먼저 잡혀 shushu 갱신이 화면에 안 보이던 문제). */
+export const ASSISTANT_KEY_ALIAS = { minho:'shushu', pity:'piti' };
+export function assistantKeyOf(k){
+  const s = String(k == null ? '' : k).toLowerCase();
+  return ASSISTANT_KEY_ALIAS[s] || s;
+}
 export function assistantOf(name){
-  return Object.values(S.assistants || {}).find(a => a && normPerson(a.name) === name) || null;
+  const rows = Object.entries(S.assistants || {})
+    .filter(([k, a]) => a && normPerson(a.name) === name)
+    .map(([k, a]) => ({ key: assistantKeyOf(k), canonical: assistantKeyOf(k) === String(k).toLowerCase(), a }));
+  if (!rows.length) return null;
+  rows.sort((x, y) => (Number(y.canonical) - Number(x.canonical)) || (msOf(y.a.updatedAt) - msOf(x.a.updatedAt)));
+  return rows[0].a;
 }
 export function ownerOf(t){
   const raw = String((t && (t.owner || t.assigneeName || t.assignee)) || '').trim();
@@ -491,10 +535,20 @@ export function handoverInfo(){
   return { active: !!H.active, from: normPerson(H.from || '포포') || '포포', to: normPerson(H.to || '페페') || '페페',
     reason: String(H.reason || ''), since: msOf(H.startedAt), count: Array.isArray(H.tasks) ? H.tasks.length : null };
 }
+/* 협업 신호 만료 (Issue #3 ①) — `office/collab.json` 의 active:true 만 보면,
+   시작한 지 5일 지난 협업이 계속 '협업 중'으로 남아 **진행·대기 건수보다 우선**했다.
+   (업무 0건인 비서까지 트랙에 세우고, 0% 말이 달리는 원인)
+   → 시작 시각에서 24시간이 지난 신호는 화면(주행·칩)에 반영하지 않는다.
+     데이터를 지우지는 않는다(읽기만). 만료 사실은 collabInfo().stale 로 따로 돌려준다. */
+export const COLLAB_TTL_MS = 24 * 3600 * 1000;
 export function collabInfo(){
   const c = S.collab || {};
-  const active = !!c.active && (!!c.host || (Array.isArray(c.participants) && c.participants.length > 0));
-  return { active, host: normPerson(c.host || ''), participants: peopleList(c.participants), topic: String(c.topic || ''), since: msOf(c.startedAt) };
+  const raw = !!c.active && (!!c.host || (Array.isArray(c.participants) && c.participants.length > 0));
+  const since = msOf(c.startedAt);
+  const ageMs = since ? Math.max(0, nowMs() - since) : null;
+  const stale = raw && ageMs != null && ageMs > COLLAB_TTL_MS;
+  return { active: raw && !stale, stale, rawActive: raw, ageMs,
+    host: normPerson(c.host || ''), participants: peopleList(c.participants), topic: String(c.topic || ''), since };
 }
 export function tokenOf(name){
   const l = limitOf(name);
@@ -562,8 +616,14 @@ export function deriveCharacters(){
       tokenText: token.known ? token.pct + '%' : '미확인',
       doing: doing.length, waiting: waiting.length,
       room: String(a.room || ''),
-      updatedAt: msOf(a.updatedAt) || (task ? (task.updatedAt || task.at) : 0),
-      collabTopic: inCollab ? dispText(collab.topic) : '',
+      /* Issue #3 ② — 최근 갱신은 **실제 업무 갱신 시각**과 비교해 더 최근 것을 쓴다.
+         예전엔 assistants.updatedAt 이 있으면 그 값만 썼고(11-30), 업무가 12-05 에 갱신돼도
+         '5일 전'으로 보였다. 동기화 시각(store.dataAt)은 여기 섞지 않는다. */
+      updatedAt: Math.max(msOf(a.updatedAt) || 0, task ? (msOf(task.updatedAt) || task.at || 0) : 0),
+      collabTopic: (inCollab || (collab.stale && collab.participants.includes(c.name))) ? dispText(collab.topic) : '',
+      /* 24시간을 넘긴 협업 신호는 주행·칩에 쓰지 않고, 카드에만 만료 사실을 적는다. */
+      collabStale: !!(collab.stale && collab.participants.includes(c.name)),
+      collabSince: collab.since,
       handover: hand
     };
   });
@@ -756,7 +816,7 @@ export async function recordAck(msgId, assistant, state, meta = {}){
     return { ok:true, deduped:!wrote, state:wrote ? st : (curState(res && res.snapshot && res.snapshot.val()) || st) };
   }
   /* SDK 없이 REST 폴링 모드일 때의 안전한 1회 기록(중복 방지용으로 현재 값만 확인) */
-  const url = DB_URL + '/' + ROOT + '/' + path + '.json';
+  const url = await restUrl(path);
   const cur = await fetch(url, { cache:'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
   const prev = cur && typeof cur === 'object' ? { ...cur, state: normAckState(cur.state) } : null;
   if (prev && prev.state && ACK_RANK[prev.state] >= ACK_RANK[st]){
@@ -922,8 +982,12 @@ export async function tossTask({ from, to, taskId, title, progress, reason, pers
 /* ── 자동 토스 안전장치 ──
    실DB 를 자동으로 고치는 동작이므로 운영 호스트 또는 ?autotoss=1 일 때만 켠다.
    프리뷰(*.web.app 중 운영 호스트가 아닌 별칭, -- 포함 호스트)와 로컬은 기본 OFF.
-   수동 '업무 토스' 버튼은 이 설정과 무관하게 동작한다. */
-export const PROD_HOST = 'yeeun-pickle-office.web.app';
+   수동 '업무 토스' 버튼은 이 설정과 무관하게 동작한다.
+   v14: 라이브가 Firebase Hosting(`yeeun-pickle-office.web.app`)에서 **GitHub Pages**
+   (`ehdqkddhksvo.github.io`)로 옮겨 가면서, 예전 단일 상수 비교로는 어느 분기에서도
+   매칭되지 않아 자동 인계가 조용히 항상 OFF 였다. 운영 호스트를 목록으로 둔다. */
+export const PROD_HOSTS = ['yeeun-pickle-office.web.app', 'ehdqkddhksvo.github.io'];
+export const PROD_HOST = PROD_HOSTS[0];   /* 하위 호환 */
 export function autoTossAllowed(){
   let qs = null;
   try{ qs = new URLSearchParams(location.search); }catch(e){ return false; }
@@ -931,8 +995,8 @@ export function autoTossAllowed(){
   if (flag === '1' || flag === 'true') return true;
   if (flag === '0' || flag === 'false') return false;
   let host = '';
-  try{ host = String(location.hostname || ''); }catch(e){}
-  if (host === PROD_HOST) return true;
+  try{ host = String(location.hostname || '').toLowerCase(); }catch(e){}
+  if (PROD_HOSTS.includes(host)) return true;
   if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0') return false;
   if (host.includes('--')) return false;                 /* Firebase 프리뷰 채널 */
   if (/\.web\.app$/i.test(host)) return false;           /* 운영 호스트가 아닌 프리뷰 */
@@ -976,10 +1040,13 @@ export function loadDemo(){
       { detail:'귀국편 체크인과 카드 정산 내역을 확인합니다.' }),
     'demo-7': mk('닷', '신규 자영업 수익사업 조사 · 교차검증', '진행중', 41, 32,
       { detail:'플랫폼 실제 수요·수익 사례·공식 정책 원문을 수집하고, 피티 조사분과 독립 교차검증합니다.',
-        subTasks:[{who:'닷',title:'공식 원문 수집',progress:41,status:'진행중'},{who:'피티',title:'시장조사',progress:34,status:'진행중'}] })
+        subTasks:[{who:'닷',title:'공식 원문 수집',progress:41,status:'진행중'},{who:'피티',title:'시장조사',progress:34,status:'진행중'}] }),
+    /* 8번째 — 궁디(실행지원팀). 전화·예약·문의처럼 외부에 직접 실행하는 업무. */
+    'demo-8': mk('궁디', '예약·문의 전화 3건 실행 · 결과 보고', '진행중', 30, 21,
+      { detail:'업체 예약 변경 1건, 시설 문의 1건, 구독 해지 1건을 전화로 실행하고 결과를 기록합니다.' })
   };
   const assistants = {};
-  CHARS.forEach((c, i) => { assistants[c.key] = { name:c.name, role:c.role, duties:c.duties, owner:'대표님', status: i === 5 ? '휴식 중' : '업무 중', room: i === 5 ? '마구간' : '경마장' }; });
+  CHARS.forEach((c, i) => { assistants[c.key] = { name:c.name, role:c.role, duties:c.duties, owner:'대표님', status: (i === 5 || c.key === 'gungdi') ? '휴식 중' : '업무 중', room: (i === 5 || c.key === 'gungdi') ? '마구간' : '경마장' }; });
   assistants.popo.status = '업무 중';
   const limits = { pepe: { name:'페페', percent: 42 }, cocoball: { name:'코코볼', percent: null } };   /* 포포는 소진 기록이 없어 '미확인' */
   const messages = {
