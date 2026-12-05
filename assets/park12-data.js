@@ -170,15 +170,26 @@ export function courseTune(compact){ return compact ? COURSE_TUNE.compact : COUR
    · edgeK — 화면 좌우 경계 클램프는 스프라이트 실루엣 반폭(0.74×ppm)으로 잰다(기본 0.6 은 몸통만
      봐서 갈기 끝이 화면 밖으로 2~3px 잘렸다). */
 export const COURSE_FORMATION = {
-  pc:      { maxFront: 4, rowGap: 0.38, deepExtra: 0.26, deepNudge: 0.20, fan: 0.02,
-             bodyK: 1.05, railPad: 16,
+  pc:      { maxFront: 3, rowGap: 0.85, deepExtra: 0.26, deepNudge: 0.20, fan: 0.02,
+             bodyK: 1.05, railPad: 24,
              vFar: 742, vNear: 995, approach: 0.97, fadeIn: 0, fadeOut: 0 },
-  compact: { maxFront: 3, rowGap: 1.10, deepExtra: 0.35, deepNudge: 0.25, fan: 0.02,
-             bodyK: 1.20, railPad: 16,
+  compact: { maxFront: 3, rowGap: 1.40, deepExtra: 0.35, deepNudge: 0.25, fan: 0.02,
+             bodyK: 1.20, railPad: 24,
              vFar: 748, vNear: 995, approach: 0.97, fadeIn: 0, fadeOut: 0,
-             backSide: 'left', axisFar: 920, axisBias: 0.18, sepK: 0.97, edgeK: 0.74 }
+             backSide: 'left', axisBias: 0.10, sepK: 1.02, edgeK: 0.74 }
 };
 export function courseFormation(compact){ return compact ? COURSE_FORMATION.compact : COURSE_FORMATION.pc; }
+/* v13l — 흰 목책 안쪽 보장용 **실루엣 대역**.
+   [발굽선 위 높이(화면 ppm 배수), 그 높이에서의 실루엣 오른쪽 반폭(ppm 배수)]
+   v13j/v13k 는 발굽선 + 1.05~1.2m(옆구리) 한 점만 목책과 비교했다. 그래서 옆구리는 안쪽인데
+   **그 위 갈기·머리**가 목책 선을 넘어 잔디 위로 보였다(2026-12-05 대표님 스크린샷: 3두 주행 오른쪽 말).
+   실측(front 시트 갤롭 3위상 × 발굽~갈기 끝 24구간): 스프라이트는 발굽선 위로 2.4~2.65×ppm 까지
+   올라가고, 그 높이에서 흰 목책 선은 발굽선보다 6~7×ppm 왼쪽에 있다. 대역별로 그 높이의
+   펜스 x 에서 그 높이의 반폭을 빼, 가장 작은 값이 이 말의 중심 u 상한이 된다. */
+export const COURSE_FENCE_BANDS = [
+  [0.10, 0.34], [0.40, 0.46], [0.70, 0.52], [1.00, 0.53], [1.30, 0.56], [1.60, 0.58],
+  [1.90, 0.57], [2.20, 0.55], [2.40, 0.50], [2.55, 0.40], [2.70, 0.30], [2.85, 0.20], [3.05, 0.14]
+];
 /* 줄 나누기 — **앞줄부터** maxFront 두를 채우고 남는 인원은 뒷줄로 고르게 나눈다
    (마지막 줄이 1두만 남으면 앞 줄에서 하나 내려 2+2 로 만든다).
    6두·maxFront 4 → [4,2] · 7두 → [4,3] · 6두·maxFront 3 → [3,3] · 7두 → [3,2,2]

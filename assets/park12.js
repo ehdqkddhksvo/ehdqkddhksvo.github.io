@@ -4,14 +4,14 @@
    — 비서 7인(2026-12-03 Issue #5)도 명단(D.CHARS)에서 그대로 들어온다.
    로그인 게이트·데모 모드·실시간 데이터 계약은 v11 그대로 유지한다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=13k';
-import { HybridScene } from './park-hybrid.js?v=13k';
-import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=13k';
-import { ParkUI } from './park-ui.js?v=13k';
+import * as D from './park-data.js?v=13l';
+import { HybridScene } from './park-hybrid.js?v=13l';
+import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=13l';
+import { ParkUI } from './park-ui.js?v=13l';
 import { laneOffsets, courseLaneOffsets, STABLE_STALLS, stableOnFor, COURSE_TUNE, COURSE_FORMATION,
-  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=13k';
+  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=13l';
 
-const APP_VER = '13k';
+const APP_VER = '13l';
 const qs = new URLSearchParams(location.search);
 const DEMO = qs.get('demo') === '1';
 const TOD = qs.get('tod') || 'auto';
@@ -418,6 +418,9 @@ window.__park = {
     return { maxFront: f.maxFront, rows, lanes: rows.map((c, i) => (i === 0 ? courseFrontLanes(c) : courseBackLanes(rows[0] ? courseFrontLanes(rows[0]) : [0], c))) }; },
   /* v13j 검증용 — 오른쪽 흰 목책(몸통 아래 기준) 클램프 값과 지금 대형의 말별 자리 */
   courseFence: (v, ppm) => scene.courseFence ? scene.courseFence(Number(v), ppm == null ? null : Number(ppm)) : null,
+  /* v13l 검증용 — 실루엣 전 높이 기준 중심 상한 · 흰 목책 윗선 x */
+  courseFenceCenter: (v, ppm) => scene.courseFenceCenter ? scene.courseFenceCenter(Number(v), ppm == null ? null : Number(ppm)) : null,
+  railX: (v) => scene.courseRailX ? scene.courseRailX(Number(v)) : null,
   courseSlots: () => Object.fromEntries(Array.from((scene._pack && scene._pack.map) || new Map())
     .map(([k, s]) => [k, { row: s.row, lane: s.lane, v: Math.round(s.v), u: Math.round(s.u), sep: Math.round(s.sep), deep: !!s.deep }])),
   chars: () => D.CHARS.map(c => ({ key: c.key, name: c.name, no: c.no, division: c.division || '', role: c.role, worksWith: c.worksWith || [], dispatch: c.dispatch || null })),

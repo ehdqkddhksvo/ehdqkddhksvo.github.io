@@ -8,19 +8,20 @@
      말의 위치·크기·방향은 플레이트에서 측정한 트랙 경로(TRACK_PATH)를 따른다.
    ───────────────────────────────────────────────────────────── */
 import * as THREE from 'three';
-import { computeEnvironment } from './park-sky.js?v=13k';
+import { computeEnvironment } from './park-sky.js?v=13l';
 import { HorseSprite, RES as SPRITE_RES, shadowImage, HORSE_H_M, sheetInfo,
   headingAngle2D, spriteWidth, frameCount as horseFrameCount, portraitFile,
   pickHorseAngle, prefetchHorseAngle, clearPrefetch, markFirstPaint
-} from './park12-horse.js?v=13k';
+} from './park12-horse.js?v=13l';
 import {
   STAGE, TRACK_PATH, HORSE_IDENTITY, HORSE_FALLBACK, LANES, LABEL_ANCHORS, laneOffsets,
   VIEWS, VIEW_FOCUS, HORSE_SCALE_K, LAP_SECONDS, SHADOW_LEN, COURSE_PATH,
   COURSE_HORIZON_Y, COURSE_CAM_H, COURSE_LAP, PADDOCK_SPOTS, PADDOCK_AREA,
   STABLE_BASE, STABLE_PATCH_DIR, STABLE_STALLS, stableOnFor,
   COURSE_PPM_MIN, COURSE_RAIL_EDGE, courseTune,
-  courseFormation, courseRows, courseFrontLanes, courseBackLanes, courseSlotOrder, CAM_V
-} from './park12-data.js?v=13k';
+  courseFormation, courseRows, courseFrontLanes, courseBackLanes, courseSlotOrder, CAM_V,
+  COURSE_FENCE_BANDS
+} from './park12-data.js?v=13l';
 
 const DEG = Math.PI / 180;
 const STATUS_CLASS = { '업무 진행':'work', '협업 중':'collab', '휴식':'rest', '출발 대기':'wait', '출발 준비':'wait', '토큰 소진':'off', '업무 완료':'done', '대기':'wait', '업무 대행':'dep', '진행률 미확인':'wait' };
@@ -109,6 +110,24 @@ function courseFenceLimit(v, ppm){
   const pad = F.railPad == null ? 14 : F.railPad;
   const p = ppm == null ? coursePPM(v) : ppm;
   return courseRailX(v - bodyK * p) - pad;
+}
+
+/* v13l: 실루엣 **전 높이**(발굽선~갈기 끝)가 흰 목책 안쪽에 머무는 중심 u 상한.
+   대역마다 «그 높이의 깊이에서의 펜스 x − 그 높이의 실루엣 반폭» 을 재어 가장 작은 값을 쓴다.
+   부르는 쪽은 화면 경계(visR)·반폭을 따로 빼지 말고 이 값을 그대로 중심 상한으로 쓴다. */
+function courseFenceCenter(v, ppm){
+  const F = courseFormationNow();
+  const pad = F.railPad == null ? 14 : F.railPad;
+  const p = ppm == null ? coursePPM(v) : ppm;
+  const B = F.bands || COURSE_FENCE_BANDS;
+  let hi = 1e9;
+  for (let i = 0; i < B.length; i++){
+    const x = courseRailX(v - B[i][0] * p);
+    if (x > 1e8) continue;                 /* 그 높이에는 펜스가 없다(먼 쪽) */
+    const lim = x - B[i][1] * p;
+    if (lim < hi) hi = lim;
+  }
+  return hi - pad;
 }
 
 /* 플레이트의 태양 방향(화면 기준, 도) — 노을/낮 모두 서쪽(왼쪽)에서 비스듬히 */
@@ -807,6 +826,10 @@ export class HybridScene {
      · 랩 진행률 p 에 따라 대형 전체가 vFar → vNear 로 다가오고, 양끝은 페이드한다. */
   /* v13j 검증용 — 오른쪽 흰 목책 클램프(몸통 아래 bodyK m 기준) 단일 값 */
   courseFence(v, ppm){ return courseFenceLimit(v, ppm); }
+  /* v13l 검증용 — 실루엣 전 높이 기준 중심 u 상한 */
+  courseFenceCenter(v, ppm){ return courseFenceCenter(v, ppm); }
+  /* v13l 검증용 — 흰 목책 윗선 x(깊이 v) */
+  courseRailX(v){ return courseRailX(v); }
 
   coursePack(baseP){
     const F = courseFormationNow();
@@ -847,9 +870,9 @@ export class HybridScene {
        2~3px 화면 밖으로 잘렸다. 목책 한계는 그대로 0.6(몸통) 기준이다. */
     const edgeK = F.edgeK == null ? 0.6 : F.edgeK;
     const loRef = visL + edgeK * ppmRef + 10;
-    /* 흰 목책 한계는 **몸통 아래(bodyK m) 높이의 깊이**에서 잰다 — 발굽선만 보면 큰 말의
-       어깨·갈기가 펜스를 넘어 잔디 위로 올라간다(v13j 대표 피드백). */
-    const hiRef = Math.min(courseFenceLimit(vRef, ppmRef) - halfRef, visR - halfRef - 10);
+    /* 흰 목책 한계는 **실루엣 전 높이**(courseFenceCenter)에서 잰다 — 발굽선+옆구리 한 점만 보면
+       큰 말의 갈기·머리가 펜스를 넘어 잔디 위로 올라간다(v13l 대표 피드백). */
+    const hiRef = Math.min(courseFenceCenter(vRef, ppmRef), visR - halfRef - 10);
     /* v13k: 축은 근경 가용 폭의 가운데에서 오른쪽으로 살짝(axisBias, 최대 40px) 민다.
        근경 왼쪽 끝은 흰 목책이 아니라 화면 경계라 여유가 없고 오른쪽은 트랙이 화면 밖까지 이어진다. */
     const axisMid = (loRef + hiRef) / 2;
@@ -871,7 +894,7 @@ export class HybridScene {
       const halfR = 0.6 * ppmR;
       const axisR = axisOf(vR);
       const lo = visL + edgeK * ppmR + 10;
-      const hi = Math.min(courseFenceLimit(vR, ppmR), visR) - halfR - 10;
+      const hi = Math.min(courseFenceCenter(vR, ppmR), visR - halfR - 10);
       /* 자리 — 앞줄은 등간격, 뒷줄은 바로 앞 줄 말 사이의 골 위(지그재그).
          골이 모자라면(**모바일 3+3**) side 쪽 **바깥 골**로 하나를 뺀다. */
       const raw = r === 0
@@ -884,7 +907,7 @@ export class HybridScene {
       const ppmOut = coursePPM(vOut);
       const halfOut = 0.6 * ppmOut;
       const loOut = visL + edgeK * ppmOut + 10;
-      const hiOut = Math.min(courseFenceLimit(vOut, ppmOut), visR) - halfOut - 10;
+      const hiOut = Math.min(courseFenceCenter(vOut, ppmOut), visR - halfOut - 10);
       const maxHalf = Math.max(0, Math.min(axisR - loOut, hiOut - axisR));
       /* 레인 간격 — lanePitch 는 '원하는 간격', 실제로는 가용 폭을 균등하게 나눈 값을 쓴다.
          말을 키운 만큼(1.6m×ppm) 간격도 같이 커져 몸통이 겹치지 않는다. */
@@ -921,7 +944,7 @@ export class HybridScene {
         /* 최종 클램프 — 이 말의 몸통 아래가 이 깊이의 펜스 선·화면 끝을 넘지 않는다. */
         const ppmH = coursePPM(v);
         const halfH = 0.6 * ppmH;
-        const uHi = Math.min(courseFenceLimit(v, ppmH), visR) - halfH - 6;
+        const uHi = Math.min(courseFenceCenter(v, ppmH), visR - halfH - 6);
         const uLo = visL + edgeK * ppmH + 6;
         const u = clamp(axisOf(v) + nl * lay.sep, uLo, Math.max(uLo, uHi));
         map.set(rr.key, { row: r, lane: nl, v, u, sep: lay.sep, deep });
@@ -1023,7 +1046,7 @@ export class HybridScene {
         const edgeK = pack.F && pack.F.edgeK != null ? pack.F.edgeK : 0.6;
         const halfBody = 0.6 * ppmC;
         const loU = visL + edgeK * ppmC + 6;
-        const hiU = Math.min(courseFenceLimit(wantV, ppmC), visR) - halfBody - 6;
+        const hiU = Math.min(courseFenceCenter(wantV, ppmC), visR - halfBody - 6);
         wantU = clamp(wantU, loU, Math.max(loU, hiU));
         /* 진행 방위 = 나디르를 향하는 방향 → 정면 돌진(φ = 0) */
         /* 진행 방위 = 이 대형의 나디르(pack.axis, CAM_V)를 향하는 방향 → φ = 0 (정면 돌진) */

@@ -522,6 +522,19 @@ body.has-dock .ivtag{bottom:96px}
 body.has-dock #hint{opacity:0}
 body.has-dock #fbar{display:none}
 
+/* ── v13l — 모바일 '전체 보기'(L0 복귀) 상시 노출 버튼 ──
+   모바일 시설 내부에서는 상세 드로어를 접어도(하단 축소 바만 보이는 기본 상태) 나갈 길이 보여야 한다.
+   자리는 왼쪽 위(톱바 브랜드 아래) — 오른쪽 위 ⚙️·날짜 필, RACE BOARD 카드(top 92~100px),
+   하단 축소 바(상세 ↑)와 모두 겹치지 않는 자리다. */
+@media (max-width:860px){
+  #overviewBtn.mobile-float{
+    left:14px; right:auto; top:50px; height:32px; padding:0 13px; font-size:11.5px;
+    z-index:24;
+  }
+  /* 드로어가 열린 상태(body.drawer-open)에서도 오른쪽 값을 풀어야 폭이 늘어나지 않는다 */
+  body.drawer-open #overviewBtn.mobile-float{ right:auto; }
+}
+
 /* ── 모바일 시설 바 (메인: 라벨 대신 44px 터치 칩) ── */
 #fbar{display:none}
 @media (max-width:640px){

@@ -14,8 +14,8 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=13k';
-import { portraitFile } from './park12-horse.js?v=13k';
+import * as D from './park-data.js?v=13l';
+import { portraitFile } from './park12-horse.js?v=13l';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
@@ -230,6 +230,8 @@ export class ParkUI {
     });
     D.on('data', () => this.refresh());
     D.on('toss', rec => this.onToss(rec));
+    /* v13l: 창 폭이 바뀌면(폰 회전·리사이즈) '전체 보기' 자리·노출을 다시 판단한다 */
+    window.addEventListener('resize', () => this.syncOverviewBtn());
     this.scene.onPick = pick => {
       if (!pick){ if (this.view) this.close(); return; }
       if (pick.type === 'facility') this.openFacility(pick.key);
@@ -393,9 +395,23 @@ export class ParkUI {
       this.drawer.classList.remove('in');
       document.body.classList.remove('has-drawer', 'drawer-open');
     }
-    this.overviewBtn.hidden = !on;
+    /* v13l — 모바일(compact) 시설 내부에서는 드로어를 접어도(하단 축소 바만 보이는 기본 상태)
+       '전체 보기'(L0 복귀) 버튼이 늘 보여야 한다. 예전엔 showDrawer(false) 가 무조건 숨겨서
+       모바일에서 상세를 닫으면 나갈 길이 없었다(2026-12-05 대표님 스크린샷).
+       버튼 자리는 톱바 ⚙️·날짜 필과 겹치지 않게 왼쪽 위로 옮긴다(.mobile-float). */
+    this.syncOverviewBtn();
     /* 드로어 폭만큼 스테이지를 비켜 준다 — 가려지는 말이 없도록(데스크톱) */
     if (this.scene && this.scene.applyTransform) requestAnimationFrame(() => this.scene.applyTransform(true));
+  }
+
+  /* v13l: '전체 보기' 버튼 노출 규칙 — 시설/인물 화면이 열려 있으면 모바일에서도 항상 보인다.
+     L0(공원 전체)로 돌아오면(view == null) 숨긴다. */
+  syncOverviewBtn(){
+    const compact = this.isCompact();
+    const open = !!this.view;
+    const float = compact && open;
+    this.overviewBtn.classList.toggle('mobile-float', float);
+    this.overviewBtn.hidden = !((!this.drawer.hidden) || float);
   }
 
   close(){
