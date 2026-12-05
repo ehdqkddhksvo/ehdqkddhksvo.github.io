@@ -1,5 +1,5 @@
 {
- "endpoint": "",
+ "endpoint": "https://script.google.com/macros/s/AKfycbyB1AhSxZLhrIqcKasnyhOjTyK3vZO8YlXHFKJ7Qts-Tp2Gdrq4O1seD3twA8jwERX7NQ/exec",
  "note": "콘텐츠관리 Google Sheets·Drive를 읽는 Apps Script Web App 주소를 여기에 두거나, 화면의 '연동 설정'으로 브라우저(localStorage)에만 저장한다. 저장소에는 시트 ID·비밀키·공개 링크를 두지 않는다. Drive 권한은 비공개 그대로 두고, Apps Script가 '나로 실행'으로 이미지까지 중계한다.",
  "contract": {
   "items": [
