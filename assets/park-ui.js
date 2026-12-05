@@ -1,0 +1,1026 @@
+/* ─────────────────────────────────────────────────────────────
+   PICKLE RACE PARK · 화면 UI (시설·캐릭터 패널, 업무 지시, 회의실)
+   첫 화면에는 패널이 없다. 시설/말을 누르면 열린다.
+
+   v11 패치 (GitHub Issue #4 · 대표님 지시 -mx69f78dnmicg §2)
+   1) 지시창 사진 붙여넣기 — 입력창에서 Ctrl+V(paste)한 클립보드 image/* 를
+      기존 첨부 파이프라인(축소·용량/개수 제한)으로 첨부 목록에 넣는다.
+   2) PC·모바일 사진/파일 첨부 — ＋버튼 파일 선택기( multiple )·드래그 앤 드롭,
+      이미지 자동 축소(최대 1280px, 340KB) · 일반 파일 180KB · 1건 900KB/5개 제한.
+   3) 첨부 미리보기·개별 삭제(×)·전송 후 초기화 — 썸네일/파일명/용량 칩.
+   4) 기존 대화 첨부 렌더링 — Firebase 가 배열을 숫자 키 객체로 돌려줘도
+      빠지지 않도록 정규화(attList) 후 이미지/링크로 모두 표시.
+   5) 카카오톡식 답장 — 메시지별 '답장' 버튼 → 입력창 위 인용 바 →
+      replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
+      원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
+   ───────────────────────────────────────────────────────────── */
+import * as D from './park-data.js?v=13k';
+import { portraitFile } from './park12-horse.js?v=13k';
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const fmt = ms => D.hhmm(ms);
+const STATUS_CLASS = { '업무 진행':'work', '협업 중':'collab', '휴식':'rest', '출발 대기':'wait', '출발 준비':'wait', '토큰 소진':'off', '업무 완료':'done', '대기':'wait', '업무 대행':'dep' };
+
+/* ── 첨부 파이프라인 상수 (v9l 오피스 app.js 와 같은 값) ── */
+const ATT_MAX = 5;                        /* 메시지 1건 첨부 개수 */
+const ATT_IMG_BYTES = 340 * 1024;         /* 사진 1장 상한(축소 후) */
+const ATT_FILE_BYTES = 180 * 1024;        /* 일반 파일 1개 상한(원본) */
+const ATT_TOTAL_BYTES = 900 * 1024;       /* 메시지 1건 전체 상한 */
+const ATT_IMG_MAXPX = 1280;               /* 사진 긴 변 상한 */
+const ATT_HINT = '사진은 자동 축소 · ＋ 또는 드래그 · Ctrl+V 붙여넣기';
+
+function dataUrlBytes(u){
+  const s = String(u || '');
+  const i = s.indexOf(',');
+  return i < 0 ? 0 : Math.round((s.length - i - 1) * 0.75);
+}
+function fmtBytes(n){
+  n = Number(n) || 0;
+  if (n < 1024) return n + 'B';
+  if (n < 1024 * 1024) return Math.round(n / 1024) + 'KB';
+  return (n / 1024 / 1024).toFixed(1) + 'MB';
+}
+/* Firebase 는 배열을 숫자 키 객체로 돌려줄 수 있다 → 두 모양 모두 받는다 */
+function attList(m){
+  const raw = m && m.attachments;
+  const arr = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
+  return arr.filter(a => a && typeof a === 'object' && a.dataUrl);
+}
+const attIsImage = a => /^image\//.test(String((a && a.type) || ''));
+function snippet(s, n = 140){
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+}
+/* 답장 메타데이터 정규화 — replyToId(신규) / replyTo(구버전) 둘 다 읽는다 */
+function replyOf(m){
+  if (!m) return null;
+  const id = m.replyToId || m.replyTo;
+  if (!id) return null;
+  return {
+    id: String(id),
+    author: String(m.replyToAuthor || ''),
+    text: String(m.replyToText || ''),
+    attachment: !!(m.replyToAttachment || m.replyToHasAttachment)
+  };
+}
+/* 클립보드에서 파일만 뽑는다 (items → files 순, 중복 제거) */
+function clipboardFiles(dt){
+  if (!dt) return [];
+  const out = [];
+  try{
+    const items = dt.items ? Array.from(dt.items) : [];
+    for (const it of items){
+      if (!it || it.kind !== 'file' || typeof it.getAsFile !== 'function') continue;
+      const f = it.getAsFile();
+      if (f) out.push(f);
+    }
+  }catch(e){ /* Safari 구버전: items 접근 실패 → files 로 넘어간다 */ }
+  if (!out.length && dt.files && dt.files.length) out.push(...Array.from(dt.files));
+  const seen = new Set();
+  return out.filter(f => {
+    const k = (f.name || '') + '|' + (f.size || 0) + '|' + (f.type || '');
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+function stampName(){
+  const d = new Date();
+  const p = v => String(v).padStart(2, '0');
+  return '붙여넣은사진-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+/* 회의실 쓰기 — 기존 sendMessage 와 같은 경로·모양에 답장 메타데이터를 더한다.
+   (park-data.js 의 sendMessage 가 세 번째 인자를 받게 되면 그대로 위임해도 된다) */
+async function sendParkMessage(text, attachments, extra){
+  const msg = { by: D.store.me, from: D.store.me, text: String(text || ''), at: D.nowMs(), room: '회의실' };
+  const atts = (attachments || []).filter(a => a && a.dataUrl);
+  if (atts.length) msg.attachments = atts.map(a => ({ name: a.name, type: a.type, size: a.size, dataUrl: a.dataUrl }));
+  if (extra && extra.replyToId){
+    msg.replyTo = extra.replyTo;
+    msg.replyToId = extra.replyToId;
+    msg.replyToAuthor = extra.replyToAuthor;
+    msg.replyToText = extra.replyToText;
+    msg.replyToAttachment = !!extra.replyToAttachment;
+  }
+  await D.write('messages/' + D.newId(), msg);
+  return msg;
+}
+
+/* ── 새 요소 스타일 (park.css 로 옮겨도 되는 임시 블록 · 같은 선택자면 park.css 가 이긴다) ── */
+function ensureChatStyle(){
+  if (document.getElementById('pickle-attach-style')) return;
+  const s = document.createElement('style');
+  s.id = 'pickle-attach-style';
+  s.textContent = `
+.attfile{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.attlist{display:flex;flex-wrap:wrap;gap:4px;overflow-x:hidden;overflow-y:auto;flex:1;min-width:0;max-height:150px;scrollbar-width:thin}
+.attlist:empty{display:none}
+.attlist .att{display:inline-flex;align-items:center;gap:5px;padding:2px 6px 2px 3px;border-radius:8px;
+  background:rgba(29,36,42,.06);font-size:10px;color:#4d5962;white-space:nowrap;max-width:100%}
+.attlist .att img{width:22px;height:22px;object-fit:cover;border-radius:5px;flex:none;display:block}
+.attlist .att i{width:22px;height:22px;display:grid;place-items:center;background:rgba(29,36,42,.07);border-radius:5px;flex:none;font-style:normal;font-size:11px}
+.attlist .att b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:104px}
+.attlist .att em{font-style:normal;color:#8b959c;font-size:9.5px}
+.attlist .att button{width:16px;height:16px;border-radius:50%;line-height:1;font-size:11px;color:#7d8890;background:rgba(29,36,42,.07);flex:none}
+.attlist .att button:hover{background:rgba(141,67,67,.16);color:#8d4343}
+.compose.dragover{outline:2px dashed rgba(47,108,143,.55);outline-offset:2px}
+.atthint{margin:6px 2px 0;font-size:9.5px;color:#9aa4ab;letter-spacing:.01em}
+.compose .attbtn{flex:none}
+.rbbar{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:7px 9px;border-radius:10px;
+  background:rgba(47,108,143,.08);border:1px solid rgba(47,108,143,.18)}
+.rbbar .rbmark{font-size:13px;color:#2f6c8f;flex:none}
+.rbbar .rbbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.rbbar .rbbody b{font-size:10.5px;color:#255b78}
+.rbbar .rbbody em{font-style:normal;font-size:10.5px;color:#5d6b74;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rbbar .rbclose{width:20px;height:20px;border-radius:50%;font-size:13px;line-height:1;color:#6b767d;background:rgba(29,36,42,.06);flex:none}
+.mhead .at{margin-right:auto}
+.replybtn{font-size:9.5px;padding:2px 7px;border-radius:999px;color:#5c6a72;background:rgba(29,36,42,.06)}
+.replybtn:hover{background:rgba(29,36,42,.12)}
+.msgquote{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;margin:0 0 6px;padding:6px 8px;
+  border-radius:8px;background:rgba(29,36,42,.05);border-left:3px solid rgba(169,133,79,.55)}
+.msgquote b{font-size:10px;color:#7a5f34}
+.msgquote span{font-size:10.5px;color:#6b767d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg.flash{box-shadow:0 0 0 2px rgba(169,133,79,.5)}
+.matts .att-img{cursor:zoom-in}
+#attZoom{position:fixed;inset:0;z-index:80;display:none;place-items:center;background:rgba(8,12,16,.86);padding:20px;cursor:zoom-out}
+#attZoom.on{display:grid}
+#attZoom img{max-width:min(92vw,900px);max-height:86vh;border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.5);background:#fff}
+#attZoom figcaption{position:fixed;left:0;right:0;bottom:18px;text-align:center;color:#f2ece0;font-size:11.5px;letter-spacing:.01em}
+@media (max-width:720px){
+  .attlist .att b{max-width:72px}
+  #attZoom img{max-height:78vh}
+}`;
+  document.head.appendChild(s);
+}
+
+export class ParkUI {
+  constructor({ scene, onLogin, onLogout }){
+    this.scene = scene;
+    this.onLogin = onLogin;
+    this.onLogout = onLogout;
+    this.view = null;
+    this.editing = null;
+    this.filter = 'open';
+    this.query = '';
+    this.attachments = [];
+    this.replyTo = null;
+    this.msgLimit = 60;
+    this._zoomEl = null;
+    this._msgById = new Map();
+    this.toastEl = document.getElementById('toast');
+    this.dock = null;
+    this.lastFacilityKey = null;
+    this.monitorOwner = '';
+    this.ownerFilter = null;
+    this._forceSel = null;
+    this._forceText = null;
+    this.drawer = document.getElementById('drawer');
+    this.titleEl = document.getElementById('dTitle');
+    this.bodyEl = document.getElementById('dBody');
+    this.kickerEl = document.getElementById('dKicker');
+    this.overviewBtn = document.getElementById('overviewBtn');
+    ensureChatStyle();
+    this.bind();
+  }
+
+  bind(){
+    document.getElementById('dClose').addEventListener('click', () => this.collapseOrClose());
+    document.getElementById('overviewBtn').addEventListener('click', () => { this.close(); this.scene.resetView(); });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (this._zoomEl && this._zoomEl.classList.contains('on')){ this.closeZoom(); return; }
+      if (this.replyTo){ this.cancelReply(); e.preventDefault(); return; }
+      if (this.view){ this.collapseOrClose(); }
+    });
+    this.bodyEl.addEventListener('click', e => this.onClick(e));
+    this.bodyEl.addEventListener('submit', e => this.onSubmit(e));
+    this.bodyEl.addEventListener('change', e => this.onChange(e));
+    this.bodyEl.addEventListener('paste', e => this.onPaste(e));
+    /* 드래그 앤 드롭 (PC) — 지시창 위에 파일을 떨어뜨리면 첨부 */
+    const formOf = e => (e.target && e.target.closest ? e.target.closest('form.compose') : null);
+    const hasFiles = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+    this.bodyEl.addEventListener('dragenter', e => {
+      const f = formOf(e);
+      if (!f || !hasFiles(e)) return;
+      e.preventDefault(); f.classList.add('dragover');
+    });
+    this.bodyEl.addEventListener('dragover', e => {
+      const f = formOf(e);
+      if (!f || !hasFiles(e)) return;
+      e.preventDefault(); f.classList.add('dragover');
+    });
+    this.bodyEl.addEventListener('dragleave', e => {
+      const f = formOf(e);
+      if (!f) return;
+      if (!e.relatedTarget || !f.contains(e.relatedTarget)) f.classList.remove('dragover');
+    });
+    this.bodyEl.addEventListener('drop', e => {
+      const f = formOf(e);
+      if (!f){ if (hasFiles(e)) e.preventDefault(); return; }   /* 브라우저가 파일을 열지 않게 */
+      e.preventDefault(); f.classList.remove('dragover');
+      const dt = e.dataTransfer;
+      if (dt && dt.files && dt.files.length) this.addFiles(dt.files, f);
+    });
+    this.bodyEl.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.matches('[data-compose]')){
+        e.preventDefault();
+        const form = e.target.closest('form');
+        if (form) form.requestSubmit();
+      }
+    });
+    D.on('data', () => this.refresh());
+    D.on('toss', rec => this.onToss(rec));
+    this.scene.onPick = pick => {
+      if (!pick){ if (this.view) this.close(); return; }
+      if (pick.type === 'facility') this.openFacility(pick.key);
+      else if (pick.type === 'char') this.openChar(pick.key);
+      else if (pick.type === 'ceo') this.openFacility('hq');
+    };
+  }
+
+  /* ── 열기/닫기 ── */
+  /* 모니터 클릭 → 그 비서의 지시 화면. 드로어 담당 고정 + @이름 자동 입력 + 담당 업무 필터. */
+  focusMonitor(key){
+    const c = D.CHARS.find(x => x.key === key) || D.deriveCharacters().find(x => x.key === key);
+    if (!c) return false;
+    const name = c.name;
+    const ta = this.bodyEl.querySelector('textarea[name=text]');
+    const draft = ta ? ta.value : '';
+    this.monitorOwner = name;
+    this.ownerFilter = name;
+    this._forceSel = name;
+    this._forceText = draft.trim() ? draft : '@' + name + ' ';
+    if (this.scene) this.scene.monitorSel = key;
+    if (this.view && this.view.type === 'facility' && this.view.key === 'hq'){
+      this.showDock(false);
+      this.showDrawer(true);
+      this.render();
+    } else {
+      this.openFacility('hq');
+      if (this.isCompact()) this.openDetail();
+    }
+    if (this.scene && this.scene.refreshInterior) this.scene.refreshInterior();
+    return true;
+  }
+
+  /* 모니터 관리 선택 해제 */
+  clearMonitor(){
+    this.monitorOwner = '';
+    this.ownerFilter = null;
+    this._forceSel = '';
+    this._forceText = '';
+    if (this.scene) this.scene.monitorSel = null;
+    if (this.view && this.view.key === 'hq') this.render();
+    if (this.scene && this.scene.refreshInterior) this.scene.refreshInterior();
+  }
+
+  openFacility(key){
+    clearTimeout(this._charTimer);
+    if (key !== 'club') this.replyTo = null;   /* 답장 인용은 회의실에서만 */
+    this.view = { type: 'facility', key };
+    this.scene.follow = null;
+    this.scene.facilityView(key);
+    this.lastFacilityKey = key;
+    this.presentView();
+  }
+
+  /* 모바일: 클럽하우스만 즉시 채팅, 나머지는 실사 먼저 + 하단 축소 바 */
+  isCompact(){ return window.matchMedia('(max-width: 860px)').matches; }
+
+  presentView(){
+    if (this.view && this.isCompact() && this.view.key !== 'club'){
+      this.showDrawer(false);
+      this.renderDock();
+      this.showDock(true);
+      return false;
+    }
+    this.showDock(false);
+    this.showDrawer(true);
+    this.render();
+    return true;
+  }
+
+  openDetail(){
+    if (!this.view) return;
+    this.showDock(false);
+    this.showDrawer(true);
+    this.render();
+  }
+
+  ensureDock(){
+    if (this.dock) return this.dock;
+    const d = document.createElement('div');
+    d.id = 'fdock';
+    d.hidden = true;
+    d.innerHTML = `<span class="fd-grip" aria-hidden="true"></span>
+      <div class="fd-main"><span class="fd-kicker"></span><b class="fd-title"></b></div>
+      <div class="fd-chips"></div>
+      <span class="fd-open">상세<i aria-hidden="true">↑</i></span>`;
+    d.addEventListener('click', e => {
+      const chip = e.target.closest('[data-char]');
+      if (chip){ this.openChar(chip.dataset.char); return; }
+      this.openDetail();
+    });
+    document.body.appendChild(d);
+    this.dock = d;
+    return d;
+  }
+
+  renderDock(){
+    const d = this.ensureDock();
+    if (!this.view) return;
+    const meta = {
+      course: ['RACE COURSE', '경마장'], stable: ['STABLE', '마구간'],
+      hq: ['OPERATIONS', '운영본부'], club: ['CLUBHOUSE', '클럽하우스'],
+      manage: ['MANAGEMENT', '관리센터'], records: ['ARCHIVE', '기록실']
+    }[this.view.key] || ['', ''];
+    d.querySelector('.fd-kicker').textContent = meta[0];
+    d.querySelector('.fd-title').textContent = meta[1] || this.view.key;
+    const chars = D.deriveCharacters();
+    let list = [];
+    if (this.view.key === 'course') list = chars.filter(c => ['work', 'collab', 'done'].includes(c.status));
+    else if (this.view.key === 'stable') list = chars.filter(c => ['rest', 'wait', 'exhausted'].includes(c.status));
+    else if (this.view.key === 'hq') list = chars;
+    const chips = d.querySelector('.fd-chips');
+    chips.innerHTML = list.map(c => `<button type="button" class="fd-chip" data-char="${esc(c.key)}" aria-label="${esc(c.name)} 상세">
+      <i style="background:${c.silk};color:${c.silkFg || '#fff'}">${c.no}</i><span>${esc(c.name)}</span></button>`).join('');
+    chips.hidden = !list.length;
+  }
+
+  showDock(on){
+    const d = on ? this.ensureDock() : this.dock;
+    if (!d) return;
+    d.hidden = !on;
+    document.body.classList.toggle('has-dock', !!on);
+    if (on && this.view) this.renderDock();
+  }
+
+  collapseOrClose(){
+    clearTimeout(this._charTimer);
+    if (this.isCompact() && this.lastFacilityKey){
+      this.replyTo = null;
+      this.openFacility(this.lastFacilityKey);
+      return;
+    }
+    this.close();
+  }
+
+  /* 클릭 → 0.9s 3/4 앞측면 줌인 → 도착과 동시에 익살 표정 0.45s → 상세 카드 */
+  openChar(key, { instant = false, stay = false } = {}){
+    clearTimeout(this._charTimer);
+    this.replyTo = null;
+    this.view = { type: 'char', key };
+    this.scene.setSelected(key);
+    this.showDrawer(false);
+    this.showDock(false);
+    /* v13g 마구간: 마방의 말을 눌렀을 때는 마구간 화면에 머문 채 카드만 연다 */
+    if (!stay) this.scene.focusCharacter(key);
+    const wait = instant ? 0 : (this.scene.reducedMotion ? 700 : 1400);
+    this._charTimer = setTimeout(() => {
+      if (!this.view || this.view.key !== key) return;
+      this.showDrawer(true);
+      this.render();
+    }, wait);
+  }
+
+  showDrawer(on){
+    if (on){
+      this.drawer.hidden = false;
+      document.body.classList.add('has-drawer', 'drawer-open');
+      requestAnimationFrame(() => this.drawer.classList.add('in'));
+    } else {
+      this.drawer.hidden = true;
+      this.drawer.classList.remove('in');
+      document.body.classList.remove('has-drawer', 'drawer-open');
+    }
+    this.overviewBtn.hidden = !on;
+    /* 드로어 폭만큼 스테이지를 비켜 준다 — 가려지는 말이 없도록(데스크톱) */
+    if (this.scene && this.scene.applyTransform) requestAnimationFrame(() => this.scene.applyTransform(true));
+  }
+
+  close(){
+    clearTimeout(this._charTimer);
+    this.view = null;
+    this.editing = null;
+    this.attachments = [];
+    this.replyTo = null;
+    this.monitorOwner = '';
+    this.ownerFilter = null;
+    this._forceSel = null;
+    this._forceText = null;
+    if (this.scene) this.scene.monitorSel = null;
+    this.closeZoom();
+    this.showDrawer(false);
+    this.showDock(false);
+    this.lastFacilityKey = null;
+    this.scene.follow = null;
+    this.scene.pendingFollow = null;
+    this.scene.setSelected(null);
+    this.scene.resetView();
+  }
+
+  refresh(){
+    if (!this.view) return;
+    const active = document.activeElement;
+    if (active && this.drawer.contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName)){
+      this.needsRender = true;
+      return;
+    }
+    this.render();
+  }
+
+  /* ── 렌더 ── */
+  render(){
+    if (!this.view) return;
+    this.needsRender = false;
+    if (this.view.type === 'char') this.renderChar(this.view.key);
+    else if (this.view.key === 'course') this.renderCourse();
+    else if (this.view.key === 'stable') this.renderStable();
+    else if (this.view.key === 'hq') this.renderHQ();
+    else if (this.view.key === 'club') this.renderClub();
+  }
+
+  setHead(kicker, title){
+    this.kickerEl.textContent = kicker;
+    this.titleEl.textContent = title;
+  }
+
+  footer(){
+    const at = D.store.dataAt ? fmt(D.store.dataAt) : '—';
+    return `<div class="p-foot">${D.store.mode === 'demo' ? '데모 데이터 · 실제 회의실에는 저장되지 않음' : '실시간 Firebase'} · AI 호출 없음 · 동기화 ${esc(at)}</div>`;
+  }
+
+  charsInStatus(list){
+    return D.deriveCharacters().filter(c => list.includes(c.status));
+  }
+
+  charRow(c, opts = {}){
+    const cls = STATUS_CLASS[c.label] || 'wait';
+    /* 보드(RACE BOARD)와 같은 규칙 — 상태와 무관하게 저장된 진행률을 그대로 보여 준다 */
+    const prog = c.progress != null ? c.progress + '%' : (c.token.exhausted ? '토큰 소진' : '미확인');
+    return `<button class="lrow" type="button" data-char="${esc(c.key)}">
+      <span class="lno" style="background:${c.silk};color:${c.silkFg || '#fff'}">${c.no}</span>
+      <span class="lmain"><b>${esc(c.name)}</b><em>${esc(c.task ? c.task.title : c.duties || '')}</em></span>
+      <span class="lmeta"><i class="chip ${cls}">${esc(c.label)}</i><u>${esc(prog)}</u></span>
+    </button>`;
+  }
+
+  renderCourse(){
+    this.setHead('RACE COURSE', '경마장');
+    const chars = D.deriveCharacters();
+    const onTrack = chars.filter(c => ['work', 'collab', 'done'].includes(c.status));
+    const collab = chars.filter(c => c.status === 'collab').length;
+    const waiting = chars.filter(c => ['rest', 'wait', 'exhausted'].includes(c.status)).length;
+    this.bodyEl.innerHTML = `
+      <p class="p-desc">저장된 업무 진행률만큼 ${chars.length}개 레인을 달립니다. 진행률이 기록되지 않은 업무는 출발선에서 기다립니다.</p>
+      <div class="p-stats p-stats4"><div><b>${onTrack.length}</b><span>트랙 위</span></div><div><b>${collab}</b><span>협업 중</span></div><div><b>${waiting}</b><span>마구간</span></div><div><b>${chars.length}</b><span>전체</span></div></div>
+      <div class="lane-list">${chars.map(c => this.charRow(c)).join('')}</div>
+      <div class="p-note">진행률은 비서가 남긴 실제 값입니다. 시간이 지나도 임의로 올라가지 않습니다.</div>
+      ${this.footer()}`;
+  }
+
+  renderStable(){
+    this.setHead('STABLE', '마구간');
+    const chars = D.deriveCharacters();
+    const here = chars.filter(c => ['rest', 'wait', 'exhausted'].includes(c.status));
+    this.bodyEl.innerHTML = `
+      <p class="p-desc">대기·휴식·토큰 소진 비서가 머무는 곳입니다. 토큰 정보가 없으면 추정하지 않고 ‘미확인’으로 표시합니다.</p>
+      <div class="lane-list">${here.map(c => this.charRow(c)).join('')}</div>
+      ${here.length === 0 ? '<div class="empty">지금은 모두 레이스코스에 있습니다.</div>' : ''}
+      ${this.footer()}`;
+  }
+
+  renderHQ(){
+    this.setHead('OPERATIONS', '운영본부');
+    const list = this.taskList();
+    const handoffs = D.handoffsList().slice(0, 6);
+    /* 모니터를 눌러 들어온 경우: 담당 고정 + 지시창 @이름 자동 채움.
+       다시 그릴 때(데이터 갱신) 이미 입력 중인 내용은 지우지 않는다. */
+    const prevTa = this.bodyEl.querySelector('textarea[name=text]');
+    const prevSel = this.bodyEl.querySelector('select[name=owner]');
+    const draft = this._forceText != null ? this._forceText : (prevTa ? prevTa.value : '');
+    const sel = this._forceSel != null ? this._forceSel : (prevSel ? prevSel.value : '');
+    this._forceText = null;
+    this._forceSel = null;
+    const banner = this.monitorOwner
+      ? `<div class="monbanner"><b>${esc(this.monitorOwner)}</b> 모니터 관리 중 · 담당 업무만 표시<button type="button" data-monitor-clear>전체로</button></div>`
+      : '';
+    this.bodyEl.innerHTML = `
+      ${banner}
+      <p class="p-desc">대표님 자리입니다. 지시를 내리면 회의실로 전달되고 담당 비서가 확인합니다.</p>
+      <form class="compose" data-form="instruct">
+        <div class="crow">
+          <select name="owner" aria-label="담당">
+            <option value="">전체</option>
+            ${D.CHARS.map(c => `<option value="${c.name}"${c.name === sel ? ' selected' : ''}>${c.name}</option>`).join('')}
+          </select>
+          <button class="attbtn" type="button" data-att-pick title="사진·파일 첨부" aria-label="사진·파일 첨부">＋</button>
+          <input type="file" class="attfile" data-att multiple tabindex="-1" aria-hidden="true">
+          <span class="attlist" data-att-tray${this.attachments.length ? '' : ' hidden'}>${this.attachments.map((a, i) => this.attChip(a, i)).join('')}</span>
+          <button class="send" type="submit">지시 보내기</button>
+        </div>
+        <textarea name="text" rows="2" placeholder="@전체 새 지시를 입력하세요 · 사진은 Ctrl+V" data-compose>${esc(draft)}</textarea>
+        <p class="atthint">${ATT_HINT}</p>
+      </form>
+      <div class="p-sec"><span>업무 현황 <em style="font-style:normal;font-size:9.5px;opacity:.55;margin-left:4px">(완료 제외)</em></span><i>${list.length}건</i></div>
+      <div class="tools">
+        <div class="chips">
+          ${this.filterChip('open', '진행·확인')}${this.filterChip('진행중', '진행')}${this.filterChip('대기', '대기')}${this.filterChip('완료', '완료')}${this.filterChip('all', '전체')}
+        </div>
+        <input class="search" type="search" placeholder="검색" value="${esc(this.query)}" data-task-search aria-label="업무 검색">
+      </div>
+      <div class="tasks">${list.map(t => this.taskRow(t)).join('') || '<div class="empty">표시할 업무가 없습니다.</div>'}</div>
+      <div class="p-sec"><span>인계 내역</span><i>${handoffs.length}건</i></div>
+      <div class="handoffs">${handoffs.map(h => `<div class="hoff">
+          <span class="hfrom">${esc(h.from)}</span><span class="arrow">→</span><span class="hto">${esc(h.to)}</span>
+          <em>${esc(h.title || '')}</em>
+          <i>${h.progress == null ? '진행률 미확인' : h.progress + '%'} · ${esc(fmt(h.at))} · ${esc(h.reason || '토큰 소진')}</i>
+        </div>`).join('') || '<div class="empty">아직 인계 기록이 없습니다.</div>'}</div>
+      ${this.footer()}`;
+  }
+
+  filterChip(key, label){
+    return `<button type="button" class="fchip ${this.filter === key ? 'on' : ''}" data-filter="${key}">${label}</button>`;
+  }
+
+  taskList(){
+    let list = D.taskView();
+    if (this.ownerFilter) list = list.filter(t => t.owner === this.ownerFilter);
+    if (this.filter === 'open') list = list.filter(t => t.status !== '완료' || D.confirmReason(t));
+    else if (this.filter !== 'all') list = list.filter(t => t.status === this.filter);
+    const q = this.query.trim().toLowerCase();
+    if (q) list = list.filter(t => (t.title + ' ' + t.detail + ' ' + t.owner).toLowerCase().includes(q));
+    return list.slice(0, 40);
+  }
+
+  taskRow(t){
+    const why = D.confirmReason(t);
+    const cls = t.status === '완료' ? 'done' : t.status === '진행중' ? 'work' : 'wait';
+    const open = this.openTask === t.id;
+    return `<div class="trow ${open ? 'open' : ''}" data-task="${esc(t.id)}">
+      <button class="tmain" type="button" data-task-toggle="${esc(t.id)}">
+        <i class="chip ${cls}">${esc(t.status)}</i>
+        <span class="tt">${esc(t.title)}</span>
+        <span class="to">${esc(t.owner)}</span>
+        ${why ? `<span class="why">${esc(why)}</span>` : ''}
+        <span class="prog">${t.progress == null ? '미확인' : t.progress + '%'}</span>
+      </button>
+      ${open ? `<div class="tdetail">
+        <p>${esc(t.detail || '세부 내용이 기록되지 않았습니다.')}</p>
+        ${t.subTasks.length ? `<ul>${t.subTasks.map(s => `<li><b>${esc(s.who || '—')}</b> ${esc(s.title || '')} <em>${s.progress == null ? '미확인' : s.progress + '%'}</em></li>`).join('')}</ul>` : ''}
+        <div class="tactions">
+          <button type="button" data-task-cycle="${esc(t.id)}">${t.status === '대기' ? '진행 시작' : t.status === '진행중' ? '완료 처리' : '대기로'}</button>
+          <button type="button" class="danger" data-task-del="${esc(t.id)}">삭제</button>
+          ${t.link ? `<button type="button" data-task-link="${esc(t.link)}">링크</button>` : ''}
+          <span>${esc(D.timeAgo(t.at))} 등록</span>
+        </div>
+      </div>` : ''}
+    </div>`;
+  }
+
+  /* ── 회의실 (지시창) ── */
+  renderClub(){
+    this.setHead('CLUBHOUSE', '클럽하우스');
+    const all = D.messagesView();
+    this._msgById = new Map(all.map(m => [m.id, m]));
+    const msgs = all.slice(-Math.max(60, this.msgLimit));
+    this.bodyEl.innerHTML = `
+      <p class="p-desc">회의실입니다. 지시 입력·수정·삭제와 확인 표시가 기존 오피스와 같은 방식으로 기록됩니다. 사진은 Ctrl+V로 붙여넣고, 메시지의 ‘답장’으로 원문을 인용할 수 있습니다.</p>
+      <div class="chat">${msgs.map(m => this.msgRow(m)).join('') || '<div class="empty">아직 메시지가 없습니다.</div>'}</div>
+      <form class="compose chat-compose" data-form="chat">
+        ${this.replyBar()}
+        <div class="crow">
+          <button class="attbtn" type="button" data-att-pick title="사진·파일 첨부" aria-label="사진·파일 첨부">＋</button>
+          <input type="file" class="attfile" data-att multiple tabindex="-1" aria-hidden="true">
+          <span class="attlist" data-att-tray${this.attachments.length ? '' : ' hidden'}>${this.attachments.map((a, i) => this.attChip(a, i)).join('')}</span>
+          <button class="send" type="submit">보내기</button>
+        </div>
+        <textarea name="text" rows="2" placeholder="회의실에 메시지 · 지시를 남기세요 (사진은 Ctrl+V)" data-compose></textarea>
+        <p class="atthint">${ATT_HINT}</p>
+      </form>
+      ${this.footer()}`;
+    const chat = this.bodyEl.querySelector('.chat');
+    if (chat) chat.scrollTop = chat.scrollHeight;
+  }
+
+  /* 첨부 칩 — 사진은 썸네일, 일반 파일은 아이콘+이름+용량, ×로 개별 삭제 */
+  attChip(a, i){
+    const pic = attIsImage(a);
+    return `<span class="att${pic ? ' pic' : ''}">${pic
+      ? `<img src="${esc(a.dataUrl)}" alt="${esc(a.name || '사진')}" loading="lazy">`
+      : `<i aria-hidden="true">📄</i>`}<b>${esc(a.name || '파일')}</b><em>${esc(fmtBytes(a.size))}</em><button type="button" data-att-del="${i}" title="이 첨부 빼기" aria-label="${esc(a.name || '첨부')} 삭제">×</button></span>`;
+  }
+
+  /* 전체 다시 그리기 없이 첨부 목록만 갱신 — 입력 중인 글자가 사라지지 않는다 */
+  syncTray(form){
+    const f = form || this.bodyEl.querySelector('form.compose');
+    if (!f) return;
+    const tray = f.querySelector('[data-att-tray]');
+    if (!tray) return;
+    tray.innerHTML = this.attachments.map((a, i) => this.attChip(a, i)).join('');
+    tray.hidden = !this.attachments.length;
+  }
+
+  /* 답장 인용 바 (입력창 위) */
+  replyBar(){
+    if (!this.replyTo) return '';
+    const r = this.replyTo;
+    const tail = r.attachment ? (r.text ? ' · 📎' : '📎 첨부한 메시지') : '';
+    return `<div class="rbbar" data-reply-bar>
+      <span class="rbmark" aria-hidden="true">↩</span>
+      <span class="rbbody"><b>${esc(r.author || '메시지')}에게 답장</b><em>${esc(r.text || (r.attachment ? '첨부한 메시지' : ''))}${esc(tail)}</em></span>
+      <button type="button" class="rbclose" data-reply-cancel aria-label="답장 취소" title="답장 취소 (Esc)">×</button>
+    </div>`;
+  }
+
+  msgRow(m){
+    const mine = D.isMineMsg(m);
+    const sys = m.system === true || m.byName === '시스템';
+    const confirmed = D.msgConfirmed(m);
+    const editing = this.editing === m.id;
+    const atts = attList(m);
+    const q = replyOf(m);
+    const attHtml = atts.map(a => attIsImage(a)
+      ? `<img class="att-img" src="${esc(a.dataUrl)}" alt="${esc(a.name || '사진')}" loading="lazy" data-zoom-image="1" title="눌러서 크게 보기">`
+      : `<a class="att-file" href="${esc(a.dataUrl)}" download="${esc(a.name || 'file')}">${esc(a.name || '파일')} · ${esc(fmtBytes(a.size))}</a>`).join('');
+    const color = avatarColor(m.byName);
+    return `<div class="msg ${sys ? 'sys' : ''} ${mine ? 'mine' : ''}" data-msg="${esc(m.id)}">
+      <div class="mhead"><span class="who" style="color:${color}">${esc(m.byName || '—')}</span><span class="at">${esc(fmt(m.at))}${m.editedAt ? ' · 수정됨' : ''}</span>
+      ${!sys ? `${!mine ? `<button class="cf ${confirmed ? 'on' : ''}" type="button" data-msg-conf="${esc(m.id)}">${confirmed ? '확인됨' : '확인'}</button>` : ''}
+      <button class="replybtn" type="button" data-reply="${esc(m.id)}" title="이 메시지에 답장">답장</button>` : ''}</div>
+      ${q ? `<button type="button" class="msgquote" data-quote="${esc(q.id)}" title="원문으로 이동">
+        <b>${esc(q.author || '원문')}</b><span>${esc(q.text || '')}${q.attachment ? (q.text ? ' · 📎' : '📎 첨부') : ''}</span>
+      </button>` : ''}
+      ${editing ? `<form class="medit" data-form="edit" data-id="${esc(m.id)}"><textarea name="text" rows="2" data-compose>${esc(m.text || '')}</textarea><div class="mactions"><button type="submit">저장</button><button type="button" data-msg-cancel="1">취소</button></div></form>`
+        : `<div class="mtext">${D.highlightMentions(m.text || '').replace(/\n/g, '<br>')}</div>`}
+      ${attHtml ? `<div class="matts">${attHtml}</div>` : ''}
+      ${mine && !editing ? `<div class="mactions"><button type="button" data-msg-edit="${esc(m.id)}">수정</button><button type="button" class="danger" data-msg-del="${esc(m.id)}">삭제</button></div>` : ''}
+    </div>`;
+  }
+
+  /* 카드 상단 머리말 — 기수(RIDER)는 v13 에서 없어졌다. 말은 비서 7인의 경주마다.
+     소속·역할은 카드 안 `소속 ·` 줄에 그대로 나오므로 머리말은 번호로만 둔다. */
+  charKicker(c){
+    return c.no ? 'PICKLE #' + c.no : (c.division || 'PICKLE');
+  }
+
+  renderChar(key){
+    const c = D.deriveCharacters().find(x => x.key === key);
+    if (!c){ this.close(); return; }
+    this.setHead(this.charKicker(c), c.name);
+    const cls = STATUS_CLASS[c.label] || 'wait';
+    const t = c.task;
+    const hand = D.handoffsList().find(h => (h.from === c.name || h.to === c.name) && D.nowMs() - (h.at || 0) < 30 * 60000);
+    this.bodyEl.innerHTML = `
+      <div class="charhead">
+        <img src="${esc(portraitFile(c.key, true))}" alt="${esc(c.name)}" class="portrait">
+        <div class="charmeta"><div class="role">${esc(c.role)}</div><div class="duties">${esc(c.duties || '')}</div></div>
+        <i class="chip ${cls}">${esc(c.label)}</i>
+      </div>
+      ${c.division ? `<div class="p-note">소속 · ${esc(c.division)}${c.worksWith && c.worksWith.length ? ' · ' + esc(c.worksWith.join(', ')) + ' 협업' : ''}</div>` : ''}
+      ${c.dispatch ? `<div class="p-note">업무 전달 · ${esc(c.dispatch.channel)} · 자동 실행 ${c.dispatch.auto ? '가능' : '미실증(수동 전달)'}${c.dispatch.github && c.dispatch.github !== 'linked' ? ' · GitHub ' + esc(c.dispatch.github) : ''}</div>` : ''}
+      <dl class="facts">
+        <div><dt>현재 업무</dt><dd>${esc(t ? t.title : '배정된 업무 없음')}</dd></div>
+        <div><dt>진행률</dt><dd>${t ? esc(c.progressText) : '—'}${t && c.progress == null ? ' <em class="muted">(기록 없음)</em>' : ''}</dd></div>
+        <div><dt>토큰</dt><dd>${esc(c.tokenText)}${c.token.known ? '' : ' <em class="muted">(조회 기록 없음)</em>'}${c.token.exhausted ? ' <em class="warn">소진</em>' : ''}</dd></div>
+        <div><dt>업무</dt><dd>진행 ${c.doing} · 대기 ${c.waiting}</dd></div>
+        <div><dt>최근 갱신</dt><dd>${c.updatedAt ? esc(D.timeAgo(c.updatedAt)) : '—'}</dd></div>
+      </dl>
+      ${t && t.detail ? `<div class="p-sec"><span>업무 상세</span></div><p class="detail">${esc(t.detail).replace(/\n/g, '<br>')}</p>` : ''}
+      ${t && t.subTasks.length ? `<div class="p-sec"><span>세부 진행</span><i>${t.subTasks.length}</i></div><ul class="subs">${t.subTasks.map(s => `<li><b>${esc(s.who || '—')}</b><span>${esc(s.title || '')}</span><em>${s.progress == null ? '미확인' : s.progress + '%'}</em></li>`).join('')}</ul>` : ''}
+      ${c.status === 'collab' && c.collabTopic ? `<div class="p-note">클럽하우스에서 협업 중 · ${esc(c.collabTopic)}</div>` : ''}
+      ${hand ? `<div class="p-note toss">업무 인계 · ${esc(hand.from)} → ${esc(hand.to)} · ${esc(hand.title || '')} (${hand.progress == null ? '미확인' : hand.progress + '%'})</div>` : ''}
+      <div class="actions">
+        <button type="button" data-action="follow">말 따라가기</button>
+        ${c.doing ? `<button type="button" data-action="toss" data-from="${esc(c.name)}">업무 토스</button>` : ''}
+        <button type="button" data-action="overview">전체 보기</button>
+      </div>
+      ${this.footer()}`;
+  }
+
+  /* ── 이벤트 ── */
+  onClick(e){
+    const t = e.target.closest('[data-char],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image]');
+    if (!t) return;
+    const d = t.dataset;
+    if (d.char){ this.openChar(d.char); return; }
+    if (d.taskToggle){ this.openTask = this.openTask === d.taskToggle ? null : d.taskToggle; this.render(); return; }
+    if (d.taskCycle){ D.cycleTask(d.taskCycle).catch(() => this.toast('변경하지 못했습니다')); return; }
+    if (d.taskDel){
+      if (!confirm('이 업무를 지울까요? 되돌릴 수 없습니다.')) return;
+      D.deleteTask(d.taskDel).catch(() => this.toast('삭제하지 못했습니다'));
+      return;
+    }
+    if (d.taskLink){ window.open(d.taskLink, '_blank', 'noopener'); return; }
+    if (d.filter){ this.filter = d.filter; this.render(); return; }
+    if (d.monitorClear !== undefined){ this.clearMonitor(); return; }
+    if (d.msgEdit){ this.editing = d.msgEdit; this.render(); return; }
+    if (d.msgCancel){ this.editing = null; this.render(); return; }
+    if (d.msgDel){
+      const m = (D.S.messages || {})[d.msgDel];
+      if (!m || !confirm('이 지시를 삭제할까요? 되돌릴 수 없습니다.')) return;
+      D.deleteMessage(d.msgDel, m.text).then(() => this.toast('삭제했습니다 · 회의실에 기록을 남겼습니다')).catch(() => this.toast('삭제하지 못했습니다'));
+      return;
+    }
+    if (d.msgConf){ D.toggleConfirmed(d.msgConf).catch(() => this.toast('표시하지 못했습니다')); return; }
+    /* ── v11 첨부·답장 ── */
+    if (d.attPick !== undefined){
+      const form = t.closest('form.compose');
+      const inp = form && form.querySelector('[data-att]');
+      if (inp) inp.click();
+      return;
+    }
+    if (d.attDel != null && d.attDel !== ''){
+      const i = Number(d.attDel);
+      if (i >= 0 && i < this.attachments.length){
+        this.attachments.splice(i, 1);
+        this.syncTray(t.closest('form.compose'));
+      }
+      return;
+    }
+    if (d.reply){ this.startReply(d.reply); return; }
+    if (d.replyCancel !== undefined){ this.cancelReply(); return; }
+    if (d.quote){ this.jumpToMessage(d.quote); return; }
+    if (d.zoomImage){ this.openZoom(t.getAttribute('src'), t.getAttribute('alt')); return; }
+    if (d.action === 'follow'){ if (this.view.type === 'char') this.scene.followCharacter(this.view.key); return; }
+    if (d.action === 'overview'){ this.close(); return; }
+    if (d.action === 'toss'){ this.manualToss(d.from); return; }
+  }
+
+  onChange(e){
+    if (e.target.matches('[data-att]')){
+      const files = [...(e.target.files || [])];
+      e.target.value = '';
+      this.addFiles(files, e.target.closest('form.compose'));
+      return;
+    }
+    if (e.target.matches('[data-task-search]')){ this.query = e.target.value; this.render(); }
+  }
+
+  /* Ctrl+V / ⌘V — 입력창에 붙여넣은 클립보드 이미지를 첨부로 */
+  onPaste(e){
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const form = t.closest('form.compose');
+    if (!form) return;
+    const files = clipboardFiles(e.clipboardData);
+    if (!files.length) return;
+    e.preventDefault();
+    const named = files.map((f, i) => {
+      const generic = !f.name || /^image\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name);
+      if (!generic) return f;
+      try{
+        const base = stampName() + (files.length > 1 ? '-' + (i + 1) : '');
+        return new File([f], base, { type: f.type || 'image/png', lastModified: Date.now() });
+      }catch(err){ return f; }
+    });
+    this.addFiles(named, form).then(n => { if (n) this.toast(n + '개를 붙여넣어 첨부했습니다'); });
+  }
+
+  onSubmit(e){
+    const form = e.target.closest('form');
+    if (!form) return;
+    e.preventDefault();
+    const fd = new FormData(form);
+    if (form.dataset.form === 'chat'){
+      const text = String(fd.get('text') || '').trim();
+      const atts = this.attachments.slice();
+      if (!text && !atts.length) return;
+      const extra = this.replyFields();
+      const ta = form.querySelector('textarea');
+      sendParkMessage(text, atts, extra).then(() => {
+        this.attachments = [];
+        this.replyTo = null;
+        if (ta) ta.value = '';
+        this.render();
+        const next = this.bodyEl.querySelector('form[data-form="chat"] textarea');
+        if (next) next.focus();
+        this.toast(atts.length ? '첨부 ' + atts.length + '개와 함께 보냈습니다' : '보냈습니다');
+      }).catch(() => this.toast('보내지 못했습니다 · 연결을 확인해 주세요'));
+      return;
+    }
+    if (form.dataset.form === 'instruct'){
+      const text = String(fd.get('text') || '').trim();
+      const owner = String(fd.get('owner') || '');
+      const atts = this.attachments.slice();
+      if (!text && !atts.length) return;
+      const body = owner ? '@' + owner + ' ' + text : (/^@/.test(text) ? text : '@전체 ' + text);
+      D.sendMessage(body, atts).then(() => {
+        this.attachments = [];
+        form.reset();
+        this.render();
+        this.toast('회의실로 지시를 보냈습니다');
+      }).catch(() => this.toast('보내지 못했습니다 · 연결을 확인해 주세요'));
+      return;
+    }
+    if (form.dataset.form === 'edit'){
+      const id = form.dataset.id;
+      const text = String(fd.get('text') || '').trim();
+      const before = (D.S.messages || {})[id] && D.S.messages[id].text;
+      if (!text) return;
+      D.editMessage(id, text, before).then(() => { this.editing = null; this.render(); })
+        .catch(() => this.toast('수정하지 못했습니다'));
+    }
+  }
+
+  /* ── 첨부 ── */
+  async addFiles(files, form){
+    const list = Array.from(files || []).filter(Boolean);
+    if (!list.length) return 0;
+    let added = 0;
+    for (const f of list){
+      if (this.attachments.length >= ATT_MAX){ this.toast('한 메시지에 ' + ATT_MAX + '개까지 첨부할 수 있습니다'); break; }
+      try{
+        const att = attIsImage(f) ? await this.shrinkImage(f, ATT_IMG_BYTES) : await this.rawFile(f, ATT_FILE_BYTES);
+        if (!att) continue;
+        /* 중복 방지 — 같은 사진을 두 번 붙여넣거나 끌어다 놓은 경우 */
+        const dup = this.attachments.some(a => a.size === att.size && (a.dataUrl === att.dataUrl || (a.name === att.name && a.type === att.type)));
+        if (dup){ this.toast('이미 첨부된 파일입니다'); continue; }
+        const total = this.attachments.reduce((s, a) => s + (a.size || 0), 0) + (att.size || 0);
+        if (total > ATT_TOTAL_BYTES){ this.toast('첨부 용량이 ' + fmtBytes(ATT_TOTAL_BYTES) + '를 넘습니다'); break; }
+        this.attachments.push(att);
+        added++;
+      }catch(err){ this.toast('파일을 읽지 못했습니다'); }
+    }
+    this.syncTray(form);
+    return added;
+  }
+
+  async shrinkImage(file, maxBytes){
+    const url = URL.createObjectURL(file);
+    let img;
+    try{
+      img = await new Promise((res, rej) => {
+        const i = new Image();
+        i.onload = () => res(i);
+        i.onerror = () => rej(new Error('이미지 읽기 실패'));
+        i.src = url;
+      });
+    }catch(err){
+      URL.revokeObjectURL(url);
+      throw err;
+    }
+    try{
+      const srcW = img.naturalWidth || img.width || 1;
+      const srcH = img.naturalHeight || img.height || 1;
+      let scale = Math.min(1, ATT_IMG_MAXPX / Math.max(srcW, srcH));
+      let q = 0.82, dataUrl = '';
+      for (let i = 0; i < 6; i++){
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(srcW * scale));
+        cv.height = Math.max(1, Math.round(srcH * scale));
+        const g = cv.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, cv.width, cv.height);
+        g.drawImage(img, 0, 0, cv.width, cv.height);
+        dataUrl = cv.toDataURL('image/jpeg', q);
+        const bytes = dataUrlBytes(dataUrl);
+        if (bytes <= maxBytes){
+          const base = String(file.name || '붙여넣은사진').replace(/\.[^.]+$/, '');
+          return { name: base + '.jpg', type: 'image/jpeg', size: bytes, dataUrl };
+        }
+        q = Math.max(0.4, q - 0.12);
+        scale *= 0.86;
+      }
+      return null;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async rawFile(file, maxBytes){
+    if (file.size > maxBytes){
+      this.toast('일반 파일은 ' + fmtBytes(maxBytes) + '까지 첨부할 수 있습니다');
+      return null;
+    }
+    const dataUrl = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.onerror = () => rej(new Error('파일 읽기 실패'));
+      r.readAsDataURL(file);
+    });
+    return { name: file.name || 'file', type: file.type || 'application/octet-stream', size: file.size || dataUrlBytes(dataUrl), dataUrl };
+  }
+
+  /* ── 답장 ── */
+  startReply(id){
+    const m = this._msgById.get(id) || ((D.S.messages || {})[id]
+      ? { id, ...D.S.messages[id], byName: D.normName(D.S.messages[id].by || D.S.messages[id].from) }
+      : null);
+    if (!m) return;
+    const atts = attList(m);
+    this.replyTo = {
+      id,
+      author: String(m.byName || m.by || m.from || ''),
+      text: snippet(m.text || ''),
+      attachment: atts.length > 0
+    };
+    const form = this.bodyEl.querySelector('form.compose');
+    if (!form) return;
+    const bar = form.querySelector('[data-reply-bar]');
+    if (bar) bar.outerHTML = this.replyBar();
+    else form.insertAdjacentHTML('afterbegin', this.replyBar());
+    const ta = form.querySelector('textarea');
+    if (ta) ta.focus();
+  }
+
+  cancelReply(){
+    this.replyTo = null;
+    const bar = this.bodyEl.querySelector('[data-reply-bar]');
+    if (bar) bar.remove();
+  }
+
+  replyFields(){
+    const r = this.replyTo;
+    if (!r) return null;
+    return {
+      replyTo: r.id,
+      replyToId: r.id,
+      replyToAuthor: r.author,
+      replyToText: r.text,
+      replyToAttachment: !!r.attachment
+    };
+  }
+
+  /* 원문 인용 박스 → 해당 메시지로 이동·하이라이트 (오래된 메시지면 표시 범위를 늘린다) */
+  jumpToMessage(id){
+    const all = D.messagesView();
+    const idx = all.findIndex(m => m.id === id);
+    if (idx < 0){ this.toast('원문 메시지를 찾을 수 없습니다'); return; }
+    const need = all.length - idx + 4;
+    if (need > this.msgLimit){
+      this.msgLimit = Math.min(all.length, need);
+      this.render();
+    }
+    const find = () => Array.from(this.bodyEl.querySelectorAll('[data-msg]')).find(n => n.dataset.msg === id) || null;
+    const el = find();
+    if (!el){ this.toast('원문을 화면에 표시하지 못했습니다'); return; }
+    try{ if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }catch(err){}
+    el.classList.add('flash');
+    const prev = el.style.boxShadow;
+    el.style.boxShadow = '0 0 0 2px rgba(169,133,79,.75), 0 8px 22px rgba(120,90,30,.22)';
+    clearTimeout(this._flashTimer);
+    this._flashTimer = setTimeout(() => {
+      el.classList.remove('flash');
+      el.style.boxShadow = prev || '';
+    }, 1800);
+  }
+
+  /* ── 사진 크게 보기 ── */
+  openZoom(src, name){
+    let z = document.getElementById('attZoom');
+    if (!z){
+      z = document.createElement('div');
+      z.id = 'attZoom';
+      z.innerHTML = '<figure><img alt=""><figcaption></figcaption></figure>';
+      document.body.appendChild(z);
+      z.addEventListener('click', () => this.closeZoom());
+    }
+    const img = z.querySelector('img');
+    img.src = src || '';
+    img.alt = name || '';
+    z.querySelector('figcaption').textContent = name || '';
+    z.classList.add('on');
+    this._zoomEl = z;
+  }
+
+  closeZoom(){
+    if (!this._zoomEl) return;
+    this._zoomEl.classList.remove('on');
+    const img = this._zoomEl.querySelector('img');
+    if (img) img.src = '';
+  }
+
+  async manualToss(fromName){
+    const cand = D.deriveCharacters().find(c => c.name === fromName);
+    if (!cand || !cand.task || cand.task.status !== '진행중'){ this.toast('진행 중인 업무가 없습니다'); return; }
+    const to = D.pickReceiver(fromName);
+    if (!to){ this.toast('업무를 받을 대기 비서가 없습니다'); return; }
+    if (!confirm(`${fromName}의 「${cand.task.title}」 업무를 ${to.name}에게 토스할까요?\n인계 기록과 회의실 알림이 남습니다.`)) return;
+    try{
+      await D.tossTask({ from: fromName, to: to.name, taskId: cand.task.id, title: cand.task.title, progress: cand.progress, reason: '대표님 지시 인계' });
+      this.toast(`${fromName} → ${to.name} 업무를 토스했습니다`);
+    }catch(e){ this.toast('토스하지 못했습니다'); }
+  }
+
+  onToss(rec){
+    if (this.view && (this.view.type === 'char')) this.render();
+    this.toast(`${rec.from} → ${rec.to} 업무 토스를 기록했습니다`);
+  }
+
+  toast(msg){
+    if (!this.toastEl) return;
+    this.toastEl.textContent = msg;
+    this.toastEl.classList.add('on');
+    clearTimeout(this._tt);
+    this._tt = setTimeout(() => this.toastEl.classList.remove('on'), 2400);
+  }
+}
+
+/* 발신자 이름 → 글자색. 명단(D.CHARS)에서 뽑으므로 7번째 비서가 늘어도 여기를 고치지 않는다.
+   primary 는 밝은 색(F2B705 등)이 있어 글자에는 deep 을 쓴다. */
+function avatarColor(name){
+  const c = D.CHARS_BY_NAME && D.CHARS_BY_NAME[name];
+  if (c) return c.deep || c.primary;
+  return { '대표님': '#3a3f45', '시스템': '#57636b' }[name] || '#57636b';
+}

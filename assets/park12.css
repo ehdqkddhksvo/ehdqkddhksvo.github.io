@@ -1,0 +1,542 @@
+/* ─────────────────────────────────────────────────────────────
+   PICKLE RACE PARK · v12 하이브리드 스타일
+   L0 실사 플레이트(CSS) · L2 alpha 캔버스 · L3 라벨/히트박스 · 내부 오버레이
+   ───────────────────────────────────────────────────────────── */
+:root{
+  --v12-ink:#F5F6F7;
+  --v12-pill:linear-gradient(180deg,rgba(16,17,20,.58),rgba(10,11,13,.66));
+}
+
+/* 배경 여백(레터박스)을 같은 사진의 흐린 판으로 채운다 */
+#backdrop{
+  position:fixed; inset:-6%; z-index:0; pointer-events:none;
+  background-image:url('plates/blur-golden.webp');
+  background-size:cover; background-position:50% 50%;
+  filter:brightness(.6) saturate(.95);
+  transform:scale(1.06);
+}
+/* v13e 마구간은 7마방이 좌우로 잘리지 않게 스테이지를 화면 폭에 맞춘다(높이는 남는다).
+   남는 위아래 띠가 밝게 보이지 않도록 마구간에서는 배경을 더 어둡게 깔아 '어두운 프레임'으로 만든다. */
+body[data-view="stable"] #backdrop{filter:brightness(.30) saturate(.86)}
+
+/* 스테이지: 1920×1080 고정, 팬·줌은 transform 하나로 */
+#stage{
+  position:fixed; left:0; top:0; width:1920px; height:1080px; z-index:2;
+  box-shadow:0 30px 90px rgba(0,0,0,.55);
+  transform-origin:0 0; will-change:transform; pointer-events:none;
+  background:#0d1116;
+}
+#stage .plate{
+  position:absolute; inset:0; width:100%; height:100%; object-fit:fill;
+  opacity:0; transition:opacity .8s ease; will-change:opacity;
+}
+#stage .plate.on{opacity:1}
+#mainPlates{position:absolute; inset:0; transition:opacity .35s ease}
+#mainPlates.dim{opacity:0}
+#park{
+  position:absolute; inset:0; width:1920px; height:1080px; pointer-events:none;
+  transition:opacity .3s ease; outline:none; display:block;
+}
+#park.off{opacity:0}
+/* v12e: GPU 컨텍스트 손실 시 흰 판으로 합성되는 것을 막는다 */
+#park.gl-lost{opacity:0!important}
+#interiorPlate{
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+  opacity:0; transition:opacity .35s ease; pointer-events:none;
+}
+#interiorPlate.on{opacity:1}
+/* v13g 마구간 — 베이스는 마구간 스테이지(.stg-base)가 그린다. 전체 플레이트는 끈다
+   (object-fit:cover 로 늘어난 사본이 양옆에 비치지 않게). */
+body[data-view="stable"] #interiorPlate{opacity:0}
+#stageShade{
+  position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(180deg,rgba(6,10,14,.28) 0%,rgba(6,10,14,0) 22%,rgba(6,10,14,0) 74%,rgba(6,10,14,.34) 100%);
+}
+body.is-night #stageShade{background:linear-gradient(180deg,rgba(2,5,12,.44) 0%,rgba(2,5,12,.06) 26%,rgba(2,5,12,.1) 72%,rgba(2,5,12,.5) 100%)}
+
+/* ── 시설 라벨 (24px 다크 글라스) ── */
+#flabels{position:fixed; inset:0; z-index:8; pointer-events:none; transition:opacity .3s ease}
+#flabels .flabel{
+  position:absolute; left:0; top:0; display:inline-flex; align-items:center; gap:6px;
+  height:24px; padding:0 8px 0 5px; border-radius:999px;
+  background:var(--v12-pill);
+  -webkit-backdrop-filter:blur(8px) saturate(115%); backdrop-filter:blur(8px) saturate(115%);
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 6px 16px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.06);
+  color:var(--v12-ink); font:600 11px/1 var(--font);
+  letter-spacing:-.01em; white-space:nowrap; user-select:none; pointer-events:auto;
+  cursor:pointer; will-change:transform;
+  transition:background .2s ease, border-color .2s ease, opacity .3s ease;
+}
+#flabels .flabel svg{width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; opacity:.92; flex:none}
+#flabels .flabel .sub{font-style:normal; font-size:9.5px; font-weight:500; color:rgba(255,255,255,.62); letter-spacing:.01em}
+#flabels .flabel:hover{background:linear-gradient(180deg,rgba(22,24,28,.74),rgba(12,13,16,.82)); border-color:rgba(255,255,255,.26)}
+#flabels .flabel:active{transform:scale(.97)}
+@media (max-width:640px){
+  #flabels .flabel{height:22px; font-size:10.5px; padding:0 7px 0 4px; gap:5px}
+  #flabels .flabel svg{width:12px; height:12px}
+  #flabels .flabel .sub{display:none}
+}
+
+/* ── 접지 그림자(DOM) — 캔버스 3D 말 아래 */
+#ground{position:absolute; inset:0; pointer-events:none; z-index:1}
+#park{z-index:2}
+.hshadow{position:absolute; left:0; top:0; pointer-events:none; border-radius:50%;
+  background:radial-gradient(closest-side, rgba(12,8,4,.78), rgba(12,8,4,.42) 46%, rgba(12,8,4,.12) 74%, rgba(12,8,4,0) 100%);
+  will-change:transform; opacity:0; transition:opacity .4s ease}
+
+/* ── 말 히트박스(44×44) ── */
+#hits{position:fixed; inset:0; z-index:9; pointer-events:none; transition:opacity .3s ease}
+.nhit{
+  position:absolute; left:0; top:0; width:44px; height:44px; padding:0; border-radius:50%;
+  background:none; pointer-events:auto; cursor:pointer; will-change:transform;
+  display:grid; place-items:center; opacity:1;
+}
+.nhit .dot{
+  width:4px; height:4px; border-radius:50%; opacity:0; transition:opacity .2s ease, transform .2s ease;
+  /* 잉크색(닷)처럼 어두운 색도 배경 위에서 보이게 흰 테두리를 둔다 */
+  box-shadow:0 0 0 3px rgba(0,0,0,.25), 0 0 0 4.5px rgba(255,255,255,.55);
+}
+.nhit:hover .dot, .nhit.on .dot{opacity:1; transform:scale(1.6)}
+.nhit span{
+  position:absolute; left:50%; top:-2px; transform:translate(-50%,-100%);
+  font:600 10px/1 var(--font); color:#fff; white-space:nowrap;
+  padding:3px 6px; border-radius:5px; background:rgba(10,12,15,.72);
+  opacity:0; transition:opacity .18s ease; pointer-events:none;
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+}
+.nhit:hover span, .nhit.on span{opacity:1}
+.nhit.on{outline:1px solid rgba(255,255,255,.45); outline-offset:6px; border-radius:50%}
+
+/* ── 내부 뷰 오버레이 ── */
+#iview{position:fixed; inset:0; z-index:7; pointer-events:none}
+#ivstage{position:absolute; inset:0; z-index:3; pointer-events:none}
+.ivwrap{position:absolute; inset:0; pointer-events:none}
+.ivgroup{position:absolute; inset:0}
+.ivcard{
+  position:absolute; pointer-events:auto;
+  background:linear-gradient(180deg,rgba(14,16,20,.72),rgba(9,10,13,.80));
+  -webkit-backdrop-filter:blur(14px) saturate(120%); backdrop-filter:blur(14px) saturate(120%);
+  border:1px solid rgba(255,255,255,.13); border-radius:14px;
+  box-shadow:0 18px 46px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.06);
+  color:#eef1f3; padding:12px 13px; font-size:11.5px;
+}
+.ivh{display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:9px;
+  font:700 9.5px/1 var(--font); letter-spacing:.16em; color:rgba(255,255,255,.55)}
+.ivh i{font-style:normal; letter-spacing:.02em; font-size:9.5px; color:rgba(255,255,255,.42)}
+.ivempty{margin:6px 0; font-size:11px; color:rgba(255,255,255,.45)}
+.ivtag{
+  position:absolute; left:50%; bottom:26px; transform:translateX(-50%);
+  padding:7px 14px; border-radius:999px; font-size:11px; letter-spacing:.01em;
+  color:rgba(255,255,255,.9); background:rgba(10,12,15,.55);
+  border:1px solid rgba(255,255,255,.12);
+  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
+  pointer-events:none; white-space:nowrap;
+}
+.ivtag .cpill{display:inline-flex; align-items:center; gap:5px; margin:0 4px; padding:2px 8px 2px 3px; border-radius:999px; color:#fff; font-weight:700}
+.ivtag .cpill img{width:18px; height:18px; border-radius:50%; object-fit:cover; object-position:50% 24%; border:1px solid rgba(255,255,255,.4)}
+
+/* 경마장: 리더보드 */
+.ivcard.lb{left:22px; top:88px; width:308px}
+.lrow12{display:flex; align-items:center; gap:8px; padding:5px 0; border-bottom:1px solid rgba(255,255,255,.06)}
+.lrow12:last-child{border-bottom:0}
+.lrow12 .no{flex:none; width:17px; height:17px; border-radius:5px; display:grid; place-items:center; font:700 9.5px/1 var(--font); color:#fff}
+.lrow12 b{font:600 11.5px/1 var(--font); min-width:34px}
+.lrow12 .bar{flex:1; height:4px; border-radius:99px; background:rgba(255,255,255,.1); overflow:hidden}
+.lrow12 .bar i{display:block; height:100%; border-radius:99px; transition:width .6s ease}
+.lrow12 em{font-style:normal; font-size:10px; color:rgba(255,255,255,.66); font-variant-numeric:tabular-nums; min-width:36px; text-align:right}
+
+/* 마구간: 머리 위 배지 */
+.badges{position:absolute; inset:0}
+/* ── v13g 마구간 스테이지 ─────────────────────────────────────────────
+   베이스(1586×992)와 7마방 패치를 **같은 비율의 한 상자**에 담는다. 상자 비율은 베이스와
+   같으므로(16:10) 패치는 place.uvPct 좌표에 그대로 얹히고, 베이스의 반벽 문·황동 바·랜턴
+   림라이트와 1:1로 맞물린다. 패치에 축소·이동·반전·색 필터를 걸지 않는다. */
+.stg{position:absolute; top:0; left:50%; height:100%; aspect-ratio:1586/992; transform:translateX(-50%);
+  pointer-events:none}
+.stg-base{position:absolute; inset:0; width:100%; height:100%; object-fit:fill; display:block;
+  pointer-events:none; -webkit-user-select:none; user-select:none}
+/* 말 패치 = 그 마방의 클릭 히트박스(place.uvPct 그대로) */
+.stallh{position:absolute; padding:0; margin:0; border:0; background:none; display:block;
+  pointer-events:auto; cursor:pointer; -webkit-tap-highlight-color:transparent; border-radius:2px}
+.stallh img{position:absolute; inset:0; width:100%; height:100%; display:block; object-fit:fill;
+  pointer-events:none; -webkit-user-select:none; user-select:none}
+.stallh:hover{box-shadow:inset 0 0 0 1px rgba(255,222,160,.42)}
+.stallh:focus-visible{outline:2px solid rgba(255,222,160,.85); outline-offset:-2px}
+.stallh:active{box-shadow:inset 0 0 0 1px rgba(255,222,160,.65)}
+
+/* 마방 현황 카드 정면 얼굴 썸네일 */
+.stall .stallface{flex:none; width:20px; height:20px; border-radius:50%; object-fit:cover; object-position:50% 26%;
+  border:1px solid rgba(255,255,255,.24); background:#1b1712}
+.sbadge{
+  position:absolute; transform:translate(-50%,-100%); z-index:2;
+  display:inline-flex; align-items:center; gap:6px; white-space:nowrap;
+  padding:3px 9px 3px 3px; border-radius:999px;
+  background:rgba(10,12,15,.68); border:1px solid rgba(255,255,255,.16);
+  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  box-shadow:0 6px 18px rgba(0,0,0,.4);
+  font:600 12px/1 var(--font); color:#fff;
+}
+.sbadge b{width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font:700 10px/1 var(--font); color:#fff}
+.sbadge .chip{font-size:9.5px; padding:2px 5px}
+/* 상태 점 — 이름표를 넓히지 않고 상태만 알린다(이웃 배지와 겹침 0) */
+.sdot{width:7px; height:7px; border-radius:50%; flex:none; background:#CFD8DF;
+  box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.sdot.rest{background:#EBD3A2} .sdot.work{background:#8CE0B5} .sdot.collab{background:#9FD0EA}
+.sdot.wait{background:#CFD8DF} .sdot.done{background:#9CEBC4} .sdot.off{background:#F0B4B4}
+.sdot.dep{background:#CBBDFB}
+
+/* 마구간: 마방 현황 카드 — 모바일에서 7마방을 한눈에(Issue #5) */
+.ivcard.stab{left:22px; bottom:26px; width:340px; max-height:44vh; overflow:auto}
+.stallgrid{display:grid; grid-template-columns:1fr 1fr; gap:6px}
+.stall{display:flex; align-items:center; gap:5px; padding:5px 5px; border-radius:8px;
+  background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.06); min-width:0}
+.stall b{flex:none; width:16px; height:16px; border-radius:5px; display:grid; place-items:center;
+  font:700 9.5px/1 var(--font); color:#0b1220; background:rgba(255,255,255,.82)}
+.stall span{font:600 11px/1 var(--font); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.stall em{margin-left:auto}
+.stall.empty{opacity:.5}
+.stall.empty b{background:rgba(255,255,255,.25); color:#eef1f3}
+
+/* 멘션 — 회의실·클럽하우스 @닷 / @dot (Issue #5) */
+.ment{display:inline-block; padding:0 4px; margin:0 1px; border-radius:5px; font-weight:700;
+  color:var(--mc,#334155); background:color-mix(in srgb, var(--mc,#334155) 14%, transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--mc,#334155) 34%, transparent)}
+
+/* ─────────────────────────────────────────────────────────────
+   운영본부 v14 — 비서 1명 = 대형 모니터 1대(7대 월)
+   배경(interior-hq.webp)은 책상·의자가 없는 관제실 벽. 모니터는 그 벽에 걸린 패널이라
+   플레이트 좌표가 아니라 화면 기준으로 배치한다(드로어가 열려도 가리지 않게).
+   4대(1~4) 위 / 3대(5~7) 아래, 드로어가 열리면 3+2+2 로 다시 흘러 좁은 폭에서도 읽힌다.
+   ───────────────────────────────────────────────────────────── */
+.monwall{
+  position:absolute; left:0; right:0; top:0; bottom:0; pointer-events:none;
+  display:flex; flex-direction:column; justify-content:center;
+  padding:11.5vh 2.2vw 17vh; gap:.9vh;
+}
+.monrow{display:flex; justify-content:center; gap:.85vw; flex:1 1 0; min-height:0}
+.monrow .mon12{width:calc((100% - 3 * .85vw) / 4)}
+
+.mon12{
+  position:relative; display:grid; grid-template-columns:minmax(0,1fr) minmax(58px, 40%); grid-template-rows:1fr;
+  align-items:stretch;
+  padding:0; margin:0; text-align:left; cursor:pointer; pointer-events:auto;
+  overflow:hidden; isolation:isolate; color:#e9f1f8; font-family:var(--font);
+  border-radius:9px; border:1px solid rgba(150,200,235,.22);
+  background:
+    radial-gradient(130% 100% at 82% 8%, color-mix(in srgb, var(--mc,#3b82f6) 26%, transparent), transparent 62%),
+    linear-gradient(166deg,#132132 0%,#0c1520 48%,#070b11 100%);
+  box-shadow:0 20px 44px rgba(0,0,0,.58), 0 0 0 3px rgba(7,10,15,.92), 0 0 0 4px rgba(255,255,255,.05),
+    inset 0 1px 0 rgba(255,255,255,.08);
+  transition:transform .18s ease, box-shadow .22s ease, border-color .22s ease;
+}
+/* 화면 유리 반사 + 스캔라인 */
+.mon12::before{
+  content:''; position:absolute; inset:0; z-index:1; pointer-events:none;
+  background:linear-gradient(178deg,rgba(180,225,255,.14) 0%,rgba(160,215,255,.03) 26%,rgba(0,0,0,0) 55%);
+}
+.mon12::after{
+  content:''; position:absolute; inset:0; z-index:1; pointer-events:none; opacity:.5;
+  background:repeating-linear-gradient(180deg,rgba(255,255,255,.035) 0 1px,rgba(0,0,0,0) 1px 3px);
+}
+.mon12:hover, .mon12:focus-visible{
+  transform:translateY(-2px); border-color:color-mix(in srgb, var(--mc,#3b82f6) 62%, #fff 8%);
+  box-shadow:0 26px 54px rgba(0,0,0,.62), 0 0 0 3px rgba(7,10,15,.92),
+    0 0 22px color-mix(in srgb, var(--mc,#3b82f6) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.12);
+  outline:none;
+}
+.mon12.on{border-color:color-mix(in srgb, var(--mc,#3b82f6) 80%, #fff 14%);}
+/* 하단 상태선 — 비서 색 */
+.mon12 .monedge{position:absolute; left:0; right:0; bottom:0; z-index:2; height:2px;
+  background:linear-gradient(90deg,transparent,var(--mc,#3b82f6) 22%,var(--mc,#3b82f6) 78%,transparent); opacity:.75}
+/* 화면 속 비서 — v13d: 반투명 워터마크 폐기. **오른쪽 전용 프로필 프레임**에
+   말 3/4 초상화를 100% 불투명·선명하게 세우고, 업무 정보는 왼쪽 칸에만 둔다(겸침 0). */
+.moninfo{position:relative; z-index:2; display:flex; flex-direction:column; justify-content:space-between;
+  min-width:0; gap:6px; padding:9px 8px 9px 11px}
+/* v13e(대표 피드백 "운영본부 말얼굴잘린다"): 세로로 좁은 띠(≈113×218)에 cover 로 눌러 담아 코·입이
+   잘렸다. 프로필 프레임을 **정사각(1:1)** 으로 바꾸고 object-fit:contain·center 로 초상화 전체를 넣는다.
+   프레임은 카드 오른쪽에 세로 가운데로 두고, 업무 정보는 왼쪽 칸에만 둔다(겹침 0). */
+.monhead{position:relative; z-index:1; min-width:0; align-self:center; justify-self:stretch;
+  width:calc(100% - 8px); aspect-ratio:1 / 1; margin:0 8px 0 0;
+  overflow:hidden; background:radial-gradient(120% 120% at 50% 30%, #16202c 0%, #0a0f16 70%, #070b11 100%);
+  border-radius:10px; border:1px solid color-mix(in srgb, var(--mc,#3b82f6) 30%, rgba(150,200,235,.20));
+  box-shadow:0 6px 18px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.05)}
+.monhead .opface{
+  position:absolute; inset:0; width:100%; height:100%; display:block;
+  object-fit:contain; object-position:50% 50%;
+  opacity:1; filter:brightness(1.07) contrast(1.12) saturate(1.05) sepia(.10);
+}
+/* 초상화 가장자리만 살짝 어둡게 — 얼굴(가운데)은 가리지 않는다. 스튜디오 회색 배경이
+   화면에서 튀지 않게 바깥 테두리를 앰버 톤 어둠으로 마무리한다. */
+.monhead .monveil{
+  position:absolute; inset:0; pointer-events:none;
+  background:radial-gradient(118% 118% at 50% 44%, rgba(8,12,18,0) 40%, rgba(8,12,18,.34) 74%, rgba(8,12,18,.72) 100%),
+    linear-gradient(180deg, rgba(8,12,18,.34) 0%, rgba(8,12,18,0) 20%, rgba(8,12,18,0) 80%, rgba(8,12,18,.40) 100%);
+}
+/* 상단 — 번호·이름·상태 */
+.montop{position:relative; z-index:2; display:flex; align-items:center; gap:7px; padding:0}
+.monno{flex:none; width:19px; height:19px; border-radius:6px; display:grid; place-items:center;
+  font:700 10.5px/1 var(--font); background:var(--sk,#1f2937); color:var(--sf,#fff);
+  box-shadow:0 0 0 1px rgba(255,255,255,.28), 0 2px 6px rgba(0,0,0,.5)}
+.montop b{font:700 13px/1 var(--font); letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.montop .chip{margin-left:auto; flex:none; font-size:9px; padding:2px 6px; border:1px solid transparent}
+.mon12 .chip.work{background:rgba(52,211,153,.20); color:#8CE0B5; border-color:rgba(140,224,181,.34)}
+.mon12 .chip.collab{background:rgba(96,180,220,.20); color:#9FD0EA; border-color:rgba(159,208,234,.32)}
+.mon12 .chip.rest{background:rgba(226,186,116,.18); color:#EBD3A2; border-color:rgba(235,211,162,.30)}
+.mon12 .chip.wait{background:rgba(190,200,210,.16); color:#CFD8DF; border-color:rgba(207,216,223,.26)}
+.mon12 .chip.off{background:rgba(226,140,140,.18); color:#F0B4B4; border-color:rgba(240,180,180,.28)}
+.mon12 .chip.done{background:rgba(52,211,153,.22); color:#9CEBC4; border-color:rgba(156,235,196,.34)}
+.mon12 .chip.dep{background:rgba(167,139,250,.20); color:#CBBDFB; border-color:rgba(203,189,251,.30)}
+/* 하단 — 업무·진행률·인계 */
+.monbody{position:relative; z-index:2; display:flex; flex-direction:column; gap:5px; padding:0; min-width:0}
+.montask{font-style:normal; font-size:11.5px; line-height:1.34; font-weight:600; color:#eaf3fa;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  text-shadow:0 1px 6px rgba(0,0,0,.75)}
+.montask.idle{color:rgba(233,241,248,.55); font-weight:500}
+.monbar{display:block; height:4px; border-radius:99px; background:rgba(255,255,255,.13); overflow:hidden}
+.monbar i{display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,color-mix(in srgb,var(--mc,#3b82f6) 78%,#fff 12%),var(--mc,#3b82f6));
+  box-shadow:0 0 8px color-mix(in srgb,var(--mc,#3b82f6) 70%,transparent); transition:width .6s ease}
+.monbar.unknown i{background:repeating-linear-gradient(90deg,rgba(255,255,255,.30) 0 6px,rgba(255,255,255,.10) 6px 12px)}
+.monmeta{display:flex; align-items:baseline; gap:7px; font-size:9.5px; color:rgba(226,238,247,.62); white-space:nowrap; overflow:hidden}
+.monmeta u{text-decoration:none; font-weight:700; color:#f0f7fd; font-variant-numeric:tabular-nums; font-size:10.5px}
+.monmeta em{font-style:normal; overflow:hidden; text-overflow:ellipsis; min-width:0}
+.monstamp{margin-left:auto; flex:none; font-size:9px; color:rgba(226,238,247,.42)}
+/* 화면 모서리 LIVE */
+.mongo{position:absolute; z-index:3; right:10px; bottom:9px; font-size:9px; letter-spacing:.02em;
+  color:rgba(234,243,250,.0); transition:color .2s ease}
+.mon12:hover .mongo, .mon12:focus-visible .mongo{color:rgba(234,243,250,.78)}
+.mon12:hover .monstamp{opacity:0}
+/* 드로어가 열리면 3 + 2 + 2 로 재배치(좁은 폭에서도 업무 제목이 읽히게) */
+/* 드로어가 열리면 모니터 월은 드로어 왼쪽 폭에만 놓는다 */
+@media (min-width:861px){
+  body.has-drawer .monwall{right:452px; padding:9.5vh 1.4vw 14.5vh}
+}
+/* 드로어 + 1200~1609: 3 + 2 + 2 (4열은 너무 좁고, 3열은 업무 제목이 두 줄로 읽힌다) */
+@media (min-width:1200px) and (max-width:1609px){
+  body.has-drawer .monrow{display:contents}
+  body.has-drawer .monwall{display:grid; grid-template-columns:repeat(6,1fr); grid-auto-rows:1fr; gap:.8vw}
+  body.has-drawer .monrow .mon12{width:auto; min-height:0}
+  body.has-drawer .monrow.top .mon12:nth-child(1){grid-column:1 / span 2; grid-row:1}
+  body.has-drawer .monrow.top .mon12:nth-child(2){grid-column:3 / span 2; grid-row:1}
+  body.has-drawer .monrow.top .mon12:nth-child(3){grid-column:5 / span 2; grid-row:1}
+  body.has-drawer .monrow.top .mon12:nth-child(4){grid-column:1 / span 3; grid-row:2}
+  body.has-drawer .monrow.bot .mon12:nth-child(1){grid-column:4 / span 3; grid-row:2}
+  body.has-drawer .monrow.bot .mon12:nth-child(2){grid-column:1 / span 3; grid-row:3}
+  body.has-drawer .monrow.bot .mon12:nth-child(3){grid-column:4 / span 3; grid-row:3}
+}
+/* 드로어 + 좁은 화면(861~1199): 3열은 글자가 뭉개진다 → 2열 4줄, 7번째는 한 줄 */
+@media (min-width:861px) and (max-width:1199px){
+  body.has-drawer .monrow{display:contents}
+  body.has-drawer .monwall{display:grid; grid-template-columns:repeat(2,1fr); grid-auto-rows:1fr; gap:10px; padding:9vh 12px 14vh}
+  body.has-drawer .monrow .mon12{width:auto; min-height:0}
+  body.has-drawer .monrow.bot .mon12:nth-child(3){grid-column:1 / -1}
+  body.has-drawer .monbar2 .mb-right{display:none}
+  body.has-drawer .monbar2{font-size:9.5px; gap:7px; padding:5px 10px}
+}
+/* 하단 상태 바 — 실시간 인계·업무 집계 */
+.monbar2{
+  position:absolute; left:2.2vw; right:2.2vw; bottom:4.4vh; z-index:2; pointer-events:none;
+  display:flex; align-items:center; gap:9px; padding:6px 12px; border-radius:10px;
+  background:linear-gradient(180deg,rgba(13,19,27,.80),rgba(7,11,16,.88));
+  border:1px solid rgba(140,190,225,.16);
+  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
+  font-size:10.5px; color:rgba(228,239,248,.76); white-space:nowrap; overflow:hidden;
+}
+body.has-drawer .monbar2{right:452px}
+.monbar2 .mb-live{display:inline-flex; align-items:center; gap:5px; flex:none; font-weight:700; font-size:9px;
+  letter-spacing:.12em; color:#7ff0bd}
+.monbar2 .mb-live i{width:5px; height:5px; border-radius:50%; background:#54e0a3; box-shadow:0 0 7px #54e0a3}
+.monbar2 b{font-weight:700; color:#f0f7fd; flex:none}
+.monbar2 .mb-h{overflow:hidden; text-overflow:ellipsis; min-width:0}
+.monbar2 .mb-sep{flex:none; width:1px; height:11px; background:rgba(255,255,255,.16)}
+.monbar2 .mb-s{flex:none; color:rgba(228,239,248,.62)}
+.monbar2 .mb-s b{color:rgba(240,247,253,.92); font-weight:600}
+.monbar2 .mb-right{margin-left:auto; flex:none; display:flex; align-items:center; gap:9px}
+
+.monbanner{display:flex; align-items:center; gap:6px; margin:0 0 9px; padding:7px 10px; border-radius:10px;
+  background:rgba(47,108,143,.10); border:1px solid rgba(47,108,143,.22); font-size:11px; color:#3c6b85}
+.monbanner b{font-weight:700; color:#1d4a63}
+.monbanner button{margin-left:auto; flex:none; padding:3px 9px; border-radius:999px;
+  background:rgba(47,108,143,.14); color:#255b78; font-size:10px; font-weight:600}
+.monbanner button:hover{background:rgba(47,108,143,.24)}
+
+/* v14 이전 운영 카드(레거시 이름 유지 — 다른 뷰에서 쓰이지 않는다) */
+.ivcard.ops{left:22px; top:104px; width:340px}
+.opsgrid{display:grid; grid-template-columns:1fr 1fr; gap:6px}
+.ivcard.ops2{left:22px; bottom:26px; width:340px; max-height:34vh; overflow:auto; scrollbar-width:thin}
+
+/* 모바일 — 7대 모니터를 2열 카드 그리드로(잘림·겹침 없이 스크롤) */
+@media (max-width:860px){
+  .monwall{
+    left:12px; right:12px; top:94px; bottom:auto; padding:9px;
+    display:grid; grid-template-columns:1fr 1fr; gap:8px;
+    max-height:calc(100vh - 210px); overflow:auto; -webkit-overflow-scrolling:touch;
+    pointer-events:auto; scrollbar-width:thin;
+    border-radius:14px; border:1px solid rgba(255,255,255,.13);
+    background:linear-gradient(180deg,rgba(12,17,24,.86),rgba(7,11,16,.90));
+    -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+    box-shadow:0 18px 46px rgba(0,0,0,.46), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  body.has-drawer .monwall{right:12px; padding:9px}
+  .monrow{display:contents}
+  .monrow .mon12{width:auto; min-height:112px; border-radius:11px}
+  .monrow .mon12:nth-child(1), .monrow .mon12:nth-child(2){min-height:118px}
+  .monrow.bot .mon12:nth-child(3){grid-column:1 / -1; min-height:104px}
+  .montop{padding:0; gap:3px}
+  .montop b{font-size:11.5px; flex:0 0 auto}
+  .montop .chip{font-size:7.5px; padding:0 3px; min-width:0; overflow:hidden; text-overflow:ellipsis}
+  .monno{width:17px; height:17px; font-size:9.5px}
+  .monbody{padding:0; gap:4px}
+  .montask{font-size:10.5px; -webkit-line-clamp:3}
+  .monmeta{font-size:9px; gap:5px}
+  .monmeta u{font-size:10px}
+  .mon12{grid-template-columns:minmax(0,1fr) minmax(0, 34%)}
+  .moninfo{padding:8px 6px 8px 8px; gap:4px}
+  .monhead{width:calc(100% - 6px); margin:0 6px 0 0; border-radius:8px}
+  .mongo{display:none}
+  .monbar2{
+    left:12px; right:12px; bottom:84px; padding:5px 10px; gap:7px; font-size:9.5px;
+    overflow-x:auto; scrollbar-width:none;
+  }
+  body.has-drawer .monbar2{right:12px}
+  .monbar2 .mb-right{display:none}
+  .monbar2 .mb-h{max-width:44vw}
+  body.has-dock .monbar2{bottom:96px}
+}
+.trow12{display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:6px; padding:6px 0; border-bottom:1px solid rgba(255,255,255,.06)}
+.trow12:last-child{border-bottom:0}
+.trow12 b{font:600 11px/1.35 var(--font); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.trow12 em{font-style:normal; font-size:9.5px; color:rgba(255,255,255,.45)}
+.trow12 span{grid-column:2/-1; font-size:9.5px; color:rgba(255,255,255,.55); font-variant-numeric:tabular-nums}
+
+/* 클럽하우스: 회의실 */
+.ivcard.chat12{left:22px; bottom:26px; width:360px; max-height:56vh; display:flex; flex-direction:column}
+.cmsgs{flex:1; overflow:auto; display:flex; flex-direction:column; gap:7px; margin-bottom:10px; scrollbar-width:thin; max-height:34vh}
+.cm12{display:grid; grid-template-columns:auto 1fr; gap:2px 7px; font-size:11.5px; line-height:1.5}
+.cm12 b{font:700 10.5px/1.4 var(--font)}
+.cm12 span{color:rgba(255,255,255,.86); grid-column:2; word-break:break-word}
+.cm12 em{grid-column:2; font-style:normal; font-size:9px; color:rgba(255,255,255,.38)}
+.ivchat{display:flex; gap:6px}
+.ivchat input{flex:1; min-width:0; height:30px; padding:0 10px; border-radius:8px; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.07); color:#fff; font-size:11.5px}
+.ivchat input::placeholder{color:rgba(255,255,255,.4)}
+.ivchat button{height:30px; padding:0 12px; border-radius:8px; background:#e9e2d0; color:#20262c; font:600 11.5px/1 var(--font)}
+
+/* 팝업 토스트/비행 물체 */
+#tossFx{position:fixed; inset:0; z-index:9; pointer-events:none}
+.tossfly{position:absolute; left:0; top:0; width:10px; height:10px; border-radius:50%;
+  box-shadow:0 0 12px currentColor, 0 2px 6px rgba(0,0,0,.4); will-change:transform}
+
+/* 날씨 오버레이 */
+#wx{position:fixed; inset:0; z-index:5; pointer-events:none; opacity:0; transition:opacity .8s ease}
+body.wx-rain #wx, body.wx-snow #wx{opacity:1}
+
+/* HUD 보정 */
+body.in-facility .hud-brand .wm{opacity:.9}
+body.in-facility #hint{opacity:0}
+
+@media (max-width:860px){
+  /* v12c: 상단 우측 '데모 데이터' 칩(고정)과 RACE BOARD/운영 카드가 겹치지 않도록
+     카드 상단을 배지 아래(100px)로 내린다. 배지 bottom ≤ 93px. */
+  .ivcard.lb, .ivcard.ops, .ivcard.ops2, .ivcard.chat12{left:12px; right:12px; width:auto; top:100px; bottom:auto; max-height:30vh; overflow:auto}
+  .ivcard.ops2{display:none}
+  .ivtag{bottom:16px; font-size:10px}
+  .nhit span{font-size:9px}
+  .sbadge{font-size:10.5px; padding:2px 7px 2px 2px}
+  .sbadge b{width:15px; height:15px; font-size:9px}
+  .ivcard.stab{left:12px; right:12px; width:auto; top:92px; bottom:auto; max-height:34vh; overflow:auto;
+    padding:9px 10px}
+  .ivcard.stab .ivh{margin-bottom:6px}
+  .ivcard.stab .stall{padding:4px 6px}
+  .stallgrid{gap:5px}
+  .stall span{font-size:10.5px}
+}
+
+/* ─────────────────────────────────────────────────────────────
+   v12b — 실사 스프라이트 레이어 · 모바일 축소 바 · 가독 보정
+   ───────────────────────────────────────────────────────────── */
+#hsp{position:absolute; inset:0; width:1920px; height:1080px; z-index:2; pointer-events:none}
+#park{z-index:3}
+#demoBadge{z-index:26}
+
+/* RACE BOARD: 트랙 밖(대기) 말은 흐리게, 상태 칩까지 */
+.lrow12{display:flex; align-items:center; gap:7px}
+.lrow12.off{opacity:.5}
+.lrow12 .no{flex:none}
+/* v12d — 다크 글라스 보드 위 상태 칩: 어두운 패널 전제 색을 밝은 글자·알파 배경으로 (QA P1-2) */
+.lrow12 .chip{font-size:9.5px; padding:2px 6px; margin-left:2px; border:1px solid transparent}
+.lrow12 .chip.work{background:rgba(52,211,153,.20); color:#8CE0B5; border-color:rgba(140,224,181,.34)}
+.lrow12 .chip.collab{background:rgba(96,180,220,.20); color:#9FD0EA; border-color:rgba(159,208,234,.32)}
+.lrow12 .chip.rest{background:rgba(226,186,116,.18); color:#EBD3A2; border-color:rgba(235,211,162,.30)}
+.lrow12 .chip.wait{background:rgba(190,200,210,.16); color:#CFD8DF; border-color:rgba(207,216,223,.26)}
+.lrow12 .chip.off{background:rgba(226,140,140,.18); color:#F0B4B4; border-color:rgba(240,180,180,.28)}
+.lrow12 .chip.done{background:rgba(52,211,153,.22); color:#9CEBC4; border-color:rgba(156,235,196,.34)}
+.lrow12 .chip.dep{background:rgba(167,139,250,.20); color:#CBBDFB; border-color:rgba(203,189,251,.30)}
+.opsline{display:flex; gap:10px; margin-top:8px; padding-top:7px; border-top:1px solid rgba(255,255,255,.08);
+  font-size:9.5px; color:rgba(255,255,255,.62); font-variant-numeric:tabular-nums}
+.sbadge b{color:#fff}
+.sbadge{transform:translate(-50%,-100%)}
+/* v12d — 모바일 실사 축소(stage scale 0.55)에서도 배지가 읽히게 역스케일 (QA P2-1) */
+.sbadge{transform:translate(-50%,-100%) translateY(var(--blift,0px)) scale(var(--sbk,1)); transform-origin:50% 100%}
+/* v13e — 좁은 화면(7마방이 다 들어오는 축소 마구간)에서는 상태 칩을 빼 이름만 남긴다(이웃 배지와 겹침 0).
+   상태는 상단 'STABLE · 마방' 카드가 그대로 보여 준다. */
+@media (max-width:860px){
+  .sbadge .chip{display:none}
+  .sbadge{padding:2px 8px 2px 2px; gap:4px; font-size:11px}
+  .sbadge b{width:16px; height:16px; font-size:9px}
+  /* v13g — 좁은 화면은 마방 수가 많아 이름표가 겹친다: 번호+상태 점만 남긴다(이름·상태는 카드에) */
+  .sbadge span{display:none}
+  .sbadge{padding:2px; gap:0; border-radius:999px; border-color:rgba(255,255,255,.22)}
+  .sbadge .sdot{display:none}
+}
+
+/* 라벨 부제 대비 강화 */
+#flabels .flabel .sub{color:rgba(255,255,255,.82); font-weight:600}
+
+/* ── 모바일 시설 축소 바 (실사 먼저 · 탭하면 드로어) ── */
+#fdock{
+  position:fixed; left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom));
+  z-index:26; display:flex; align-items:center; gap:8px;
+  padding:12px 10px 10px 14px; border-radius:18px;
+  background:linear-gradient(180deg,rgba(18,20,24,.86),rgba(9,10,13,.93));
+  border:1px solid rgba(255,255,255,.16);
+  -webkit-backdrop-filter:blur(16px) saturate(1.2); backdrop-filter:blur(16px) saturate(1.2);
+  box-shadow:0 14px 40px rgba(0,0,0,.46), inset 0 1px 0 rgba(255,255,255,.08);
+  color:#F2F4F6; cursor:pointer; user-select:none;
+}
+#fdock[hidden]{display:none !important}
+#fdock .fd-grip{position:absolute; top:5px; left:50%; transform:translateX(-50%);
+  width:38px; height:4px; border-radius:99px; background:rgba(255,255,255,.3)}
+#fdock .fd-main{display:flex; flex-direction:column; gap:2px; min-width:0; flex:none}
+#fdock .fd-kicker{font:700 8.5px/1 var(--font); letter-spacing:.18em; color:rgba(255,255,255,.52)}
+#fdock .fd-title{font:700 14px/1.15 var(--font); letter-spacing:-.01em}
+#fdock .fd-chips{display:flex; gap:6px; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none; padding:2px 0}
+#fdock .fd-chips::-webkit-scrollbar{display:none}
+#fdock .fd-chip{display:inline-flex; align-items:center; gap:4px; flex:none; height:36px; padding:0 9px 0 4px;
+  border-radius:999px; background:rgba(255,255,255,.075); border:1px solid rgba(255,255,255,.13);
+  color:#fff; font:600 11px/1 var(--font)}
+#fdock .fd-chip i{width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font:700 10px/1 var(--font); font-style:normal}
+#fdock .fd-open{flex:none; display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:76px; height:44px; padding:0 14px;
+  border-radius:999px; background:#e9e2d0; color:#20262c; font:700 11.5px/1 var(--font)}
+#fdock .fd-open i{font-style:normal; font-size:11px; opacity:.7}
+body.has-dock .ivtag{bottom:96px}
+body.has-dock #hint{opacity:0}
+body.has-dock #fbar{display:none}
+
+/* ── 모바일 시설 바 (메인: 라벨 대신 44px 터치 칩) ── */
+#fbar{display:none}
+@media (max-width:640px){
+  #flabels{display:none}
+  #fbar{position:fixed; left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); z-index:12;
+    display:flex; gap:6px; overflow-x:auto; padding:2px; scrollbar-width:none}
+  #fbar::-webkit-scrollbar{display:none}
+  #fbar .fchip{flex:none; display:inline-flex; align-items:center; gap:6px; height:44px; padding:0 14px;
+    border-radius:14px; background:linear-gradient(180deg,rgba(18,20,24,.82),rgba(9,10,13,.9));
+    border:1px solid rgba(255,255,255,.16); color:#F2F4F6; font:600 12.5px/1 var(--font);
+    -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); box-shadow:0 8px 22px rgba(0,0,0,.34)}
+  #fbar .fchip svg{width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.4; opacity:.9}
+  body.in-facility #fbar{display:none}
+}
+@media (max-width:860px){
+  #drawer{height:66vh}
+}
+.p-stats.p-stats4{grid-template-columns:repeat(4,1fr)}

@@ -1,0 +1,640 @@
+/* ═══ Pickle Office v6 · scene.css ═══════════════════════════════════
+   base.css(기존 대시보드 스타일) 위에 얹는 새 레이아웃·오피스 씬 스타일
+   레이어: 하늘/창밖 배경 → 날씨 캔버스 → 사무실 본체 → 실내 조명 → 유리 → 캐릭터
+   ═══════════════════════════════════════════════════════════════════ */
+
+:root{
+  --wood:#b4855a;
+  --ink:#3b2a1d;
+  --cream:#fdf6ec;
+  --panda:#2b2b2b;
+  --stage-r:26px;
+}
+
+/* ── 전체 폭 넓히기 ── */
+.shell{max-width:1560px;padding:14px 16px 40px}
+@media(min-width:900px){ .shell{padding:20px 26px 56px} }
+@media(min-width:1400px){ .shell{padding:22px 34px 60px} }
+
+/* ── 헤더 ── */
+.topbar{gap:14px;padding:2px 2px 12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:11px;min-width:0;flex:1}
+.pandamark{width:46px;height:46px;flex:none;border-radius:16px;display:grid;place-items:center;
+  background:linear-gradient(180deg,#fffaf2,#f4e8d8);border:1px solid #ecdcc6;
+  box-shadow:0 8px 18px rgba(139,90,43,.12),inset 0 1px 0 #fff}
+.pandamark svg{width:28px;height:28px;display:block}
+@media(min-width:900px){ .pandamark{width:54px;height:54px;border-radius:18px} .pandamark svg{width:33px;height:33px} }
+.btext{min-width:0}
+.btext h1{margin:0;font-size:19px;font-weight:900;letter-spacing:-.5px;color:#33241a;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.btext h1 .bq{font-size:10.5px;font-weight:800;color:#a08b76;letter-spacing:0;background:#f6eada;border:1px solid #eddcc6;border-radius:999px;padding:2px 8px}
+@media(min-width:900px){ .btext h1{font-size:23px} .btext h1 .bq{font-size:11.5px} }
+.tb-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+/* 동기화 버튼 (ISO 기준) */
+.synbtn{
+  appearance:none;font:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+  border:1px solid #e6d5bb;background:linear-gradient(180deg,#fffdf9,#fbf3e7);color:#7a5231;
+  font-size:11.5px;font-weight:900;letter-spacing:-.2px;border-radius:11px;padding:7px 11px;
+  box-shadow:0 3px 8px rgba(139,90,43,.07);transition:.16s;white-space:nowrap
+}
+.synbtn:hover{background:#fff;border-color:#dcc6a6}
+.synbtn:disabled{opacity:.5;cursor:not-allowed}
+.synbtn.all{background:linear-gradient(180deg,#6f9d7c,#5b8a69);border-color:#4f7d5d;color:#f7fdf8;box-shadow:0 6px 14px rgba(95,143,109,.22)}
+.synbtn.all:hover{filter:brightness(1.05)}
+.synbtn .sp{width:11px;height:11px;border-radius:50%;border:2px solid rgba(120,80,40,.25);border-top-color:#7a5231;animation:spin .8s linear infinite;display:inline-block}
+.synbtn.all .sp{border-color:rgba(255,255,255,.35);border-top-color:#fff}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── HERO: 사무실이 화면 중심 ── */
+.hero{display:block;margin-bottom:12px}
+.stagewrap{min-width:0;position:relative}
+.stage{
+  position:relative;border-radius:var(--stage-r);overflow:hidden;
+  background:radial-gradient(120% 90% at 50% 0%,#fffdf8 0%,#fdf4e7 46%,#f6e7d3 100%);
+  border:1px solid #efdfc9;
+  box-shadow:0 22px 50px rgba(120,80,45,.14),0 3px 10px rgba(120,80,45,.06),inset 0 1px 0 #fff;
+  touch-action:pan-y;
+}
+/* 확대 상태: 한 손가락 드래그·두 손가락 핀치를 장면이 직접 받는다.
+   세로로 더 움직일 여지가 없을 때(기본 덮음 배율)는 세로 스와이프를 페이지 스크롤에 넘긴다. */
+.stage.zoomed{touch-action:pan-y;cursor:grab}
+.stage.zoomed.pan-lock{touch-action:none}
+.stage.zoomed:active{cursor:grabbing}
+.scene{position:relative;width:100%;aspect-ratio:1672/941;overflow:hidden;border-radius:var(--stage-r);
+  transform-origin:50% 50%;will-change:transform}
+.layer{position:absolute;inset:0;pointer-events:none}
+.backdrop{background:
+  radial-gradient(80% 60% at 50% 4%,#ffffff 0%,rgba(255,255,255,0) 70%),
+  radial-gradient(60% 50% at 82% 92%,rgba(214,178,131,.28),rgba(255,255,255,0) 70%),
+  linear-gradient(180deg,#fdf7ee,#f8ecdb 60%,#f3e2cd)}
+.scene[data-phase="night"] .backdrop{background:
+  radial-gradient(80% 60% at 50% 2%,#2c3246 0%,rgba(44,50,70,0) 72%),
+  linear-gradient(180deg,#1b2130,#232a3b 55%,#2f3141)}
+.scene[data-phase="dawn"] .backdrop{background:linear-gradient(180deg,#fdf1e4,#f7e5d6 55%,#f4e0cf)}
+.scene[data-phase="sunset"] .backdrop{background:linear-gradient(180deg,#ffeede,#f9dcc3 50%,#f0cfb4)}
+
+.bg img{width:100%;height:100%;object-fit:cover;object-position:50% 46%;display:block;
+  -webkit-mask-image:url(window-mask-v9.png);mask-image:url(window-mask-v9.png);
+  -webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+  filter:saturate(1.02) contrast(1.02);transition:opacity .6s ease}
+.scene[data-phase="night"] .bg img{filter:saturate(1.05) brightness(.98)}
+.scene[data-phase="dawn"] .bg img{filter:sepia(.18) saturate(1.05) brightness(1.04) hue-rotate(-8deg)}
+.scene[data-phase="sunset"] .bg img{filter:sepia(.3) saturate(1.18) brightness(1.02) hue-rotate(-14deg)}
+
+.fx{width:100%;height:100%;-webkit-mask-image:url(window-mask-v9.png);mask-image:url(window-mask-v9.png);
+  -webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+/* 창문 색조 — 창유리 안쪽에만 칠해지는 하늘·노을·야경 (scene.js paintTint) */
+.winTint{position:absolute;inset:0;pointer-events:none;z-index:1;
+  transition:opacity .9s ease,background .9s ease;
+  -webkit-mask-image:url(window-mask-v9.png);mask-image:url(window-mask-v9.png);
+  -webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.office{width:100%;height:100%;object-fit:contain;transition:filter .8s ease}
+/* 새 배경은 밤 그림이라 낮에는 밝고 중성적으로, 새벽·노을에는 따꾸하게 돈다 */
+.scene[data-phase="night"] .office{filter:brightness(.98) saturate(1.03) contrast(1.01)}
+.scene[data-phase="dawn"] .office{filter:brightness(1.05) saturate(1.02) sepia(.05)}
+.scene[data-phase="sunset"] .office{filter:brightness(1.04) sepia(.09) saturate(1.05)}
+.scene[data-phase="day"] .office{filter:brightness(1.09) saturate(1.0) contrast(.99)}
+.warm{opacity:0;transition:opacity .8s ease;display:none}
+.glass{opacity:.6;
+  background:linear-gradient(118deg,rgba(255,255,255,.32) 0%,rgba(255,255,255,0) 18%,rgba(255,255,255,0) 62%,rgba(255,255,255,.18) 74%,rgba(255,255,255,0) 86%);
+  -webkit-mask-image:url(window-mask-v9.png);mask-image:url(window-mask-v9.png);
+  -webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.scene[data-phase="night"] .glass{opacity:.3}
+
+/* ── 벽면 주간 근무표 전광판 (matrix3d 원근) ──
+   배경 B 오른쪽 벽면의 주간 근무표 프레임 안쪽 네 모서리에 정확히 붙는다.
+   배경에 이미 그려진 근무표 글자를 덮고 실시간 데이터만 깔끔하게 보이도록
+   판넬 색(거의 검정)을 같으며 살짝만 비춘다. · transform-origin: 0 0 */
+.wallboard{position:absolute;left:0;top:0;z-index:2;
+  width:1000px;height:500px;
+  transform-origin:0 0;transform:matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1);
+  display:flex;flex-direction:column;gap:6px;padding:26px 34px 22px;
+  background:linear-gradient(176deg,#131211 0%,#181513 55%,#211a14 100%);
+  border:0;box-shadow:none;border-radius:2px;
+  font-size:30px;line-height:1;color:#f7ecda;letter-spacing:-.2px;
+  pointer-events:none;overflow:hidden;will-change:transform;
+  visibility:hidden}                        /* fitWallBoard() 적용 뒤 표시 */
+.wallboard[data-fit]{visibility:visible}
+.wallboard .wb-head{display:flex;align-items:baseline;gap:10px;line-height:1.1;white-space:nowrap;
+  font-size:1em;flex:none}
+.wallboard .wb-head b{color:#fbf3e4;font-weight:900;letter-spacing:-.6px;
+  text-shadow:0 1px 4px rgba(0,0,0,.55)}
+.wallboard .wb-head i{font-style:normal;font-weight:800;color:#e0c39a;font-size:.7em;letter-spacing:-.2px}
+.wallboard .wb-grid{flex:1 1 auto;display:grid;grid-template-columns:1.55fr repeat(7,1fr);
+  grid-auto-rows:1fr;gap:2px;min-height:0}
+.wallboard .wb-grid > span{display:grid;place-items:center;min-height:0;border-radius:3px;line-height:1;overflow:hidden}
+.wallboard .wb-h{color:#cdb192;font-size:.7em;font-weight:800}
+.wallboard .wb-nm{justify-items:start;padding-left:6px;color:#f6ecdb;font-size:.78em;font-weight:800;white-space:nowrap}
+.wallboard .wb-c{background:rgba(255,255,255,.075)}
+.wallboard .wb-c.R{background:#c2636c}
+.wallboard .wb-c.Y{background:#c39a34}
+.wallboard .wb-c.G{background:#7d786e}
+.wallboard .wb-c.O{background:#48a06a}
+.wallboard .wb-lock{grid-column:1/-1;display:grid;place-items:center;text-align:center;color:#e9d4b6;
+  font-size:.82em;font-weight:800;line-height:1.35;padding:0 6px}
+.wallboard .wb-foot{color:#dcc3a2;font-size:.62em;font-weight:800;line-height:1.1;white-space:nowrap;
+  overflow:hidden;flex:none}
+.wallboard .wb-foot b{color:#f8e9d2}
+/* 전광판을 누르면 근무표 확대 모달 — 클릭 영역도 같은 matrix3d 로 함께 변형 */
+.wallspot{position:absolute;left:0;top:0;width:1000px;height:500px;z-index:6;
+  transform-origin:0 0;transform:matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1);
+  appearance:none;border:0;background:transparent;padding:0;border-radius:3px;cursor:pointer;
+  visibility:hidden;transition:box-shadow .16s ease,background .16s ease}
+.wallspot[data-fit]{visibility:visible}
+.wallspot:hover{background:rgba(255,236,205,.06);
+  box-shadow:inset 0 0 0 5px rgba(255,236,205,.5),0 0 26px rgba(255,226,180,.28)}
+.wallspot:focus-visible{outline:8px solid rgba(255,217,160,.85);outline-offset:2px}
+
+/* ── 모니터 뒷면 팬더 로고 ── */
+.decor{position:absolute;inset:0;pointer-events:none;z-index:3}
+.decor i{position:absolute;display:block;background:no-repeat center/contain;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='26' cy='24' r='14' fill='%23332b24'/%3E%3Ccircle cx='74' cy='24' r='14' fill='%23332b24'/%3E%3Ccircle cx='50' cy='56' r='33' fill='%23f7f1e6'/%3E%3Cellipse cx='37' cy='50' rx='8' ry='10' fill='%23332b24' transform='rotate(-14 37 50)'/%3E%3Cellipse cx='63' cy='50' rx='8' ry='10' fill='%23332b24' transform='rotate(14 63 50)'/%3E%3Cellipse cx='50' cy='67' rx='7' ry='5' fill='%23332b24'/%3E%3C/svg%3E");
+  opacity:.9}
+.decor i.mono{width:1.45%;aspect-ratio:1;opacity:.6}
+
+/* ══ 캐릭터 ══
+   .ch 는 스프라이트 박스(정사각)이고, 발끝은 박스 높이의 480/512 지점에 있다.
+   → translate(-50%, -93.75%) 로 두면 left/top 이 곧 발끝 좌표가 된다.
+   높이는 JS가 CHAR_H 하나로만 정한다(자리별·포즈별 보정 없음).
+   z-index 도 JS가 발끝 y로 정해, 전경 레이어와 앞뒤가 자동으로 맞는다. */
+#mapChars{position:absolute;inset:0}
+.ch{position:absolute;transform:translate(-50%,-93.75%);height:15.65%;aspect-ratio:1;
+  pointer-events:none;will-change:left,top}
+.ch .ch-img{width:100%;height:100%;object-fit:contain;display:block;cursor:pointer;
+  -webkit-user-drag:none;user-select:none;
+  filter:drop-shadow(0 2px 3px rgba(60,38,18,.16))}
+/* 바닥 그림자 (발끝 = 박스 아래에서 6.25%) */
+.ch-shadow{position:absolute;left:50%;width:46%;height:5.4%;border-radius:50%;
+  bottom:5.4%;transform:translateX(-50%);
+  background:radial-gradient(closest-side,rgba(70,46,24,.38),rgba(70,46,24,.16) 62%,rgba(70,46,24,0) 100%);
+  filter:blur(1.2px);opacity:.7;pointer-events:none}
+.ch.seated .ch-shadow{opacity:.3}
+.ch.walking .ch-shadow{opacity:.42}
+/* 전경(가구·난간) 레이어: 배경과 같은 픽셀을 캐릭터 위에 다시 그린다 */
+.scene .fg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+
+/* 이름표 — 머리 바로 위 · 장면 배율(--sc)에 비례해 캐릭터와 같이 커진다 */
+.ch-tag{position:absolute;left:50%;bottom:calc(100% - 2.4%);transform:translateX(-50%);
+  display:inline-flex;align-items:center;gap:.18em;white-space:nowrap;pointer-events:auto;cursor:pointer;
+  appearance:none;font-family:inherit;
+  background:rgba(255,253,248,.93);border:1px solid rgba(198,170,138,.7);border-radius:999px;
+  padding:.12em .42em .12em .34em;font-size:max(7px,calc(var(--sc,1) * 14px));font-weight:900;letter-spacing:-.2px;color:#4a3524;
+  box-shadow:0 2px 6px rgba(90,60,30,.18);line-height:1.3;transition:background .2s,border-color .2s}
+.ch-tag b{font-weight:900}
+.ch-tag em{font-style:normal;font-weight:800;color:#9c8772;font-size:.94em}
+.ch-tag .dot{width:.52em;height:.52em;border-radius:50%;background:#c1ab92;flex:none;
+  box-shadow:0 0 0 1.5px rgba(193,171,146,.16)}
+.ch-tag .dot.rest{background:#9fbfa8}
+.ch-tag .dot.on{background:#2fbf6a}
+.ch-tag .dot.work{background:#f0a13a;animation:pulse 1.8s ease-in-out infinite}
+.ch-tag .dot.focus{background:#5b7cfa}
+.ch-tag .dot.wait{background:#b9822f}
+.ch-tag .dot.done{background:#e8895f}
+.ch-tag .dot.err{background:#d14b3a;animation:pulse 1s ease-in-out infinite}
+.ch-tag .dot.off{background:#9b9187}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.ch-tag.sel{background:#fff7e8;border-color:#e0b980;box-shadow:0 0 0 2px rgba(224,185,128,.4),0 4px 10px rgba(90,60,30,.22)}
+.ch-tag.dim{opacity:.55}
+.ch-tag:hover{background:#fff;border-color:#d9bf98}
+
+/* 호흡·타이핑·고개 움직임·눈 깜빡임 (캐릭터마다 시작 시점 다르게) */
+.ch .ch-img{transform-origin:50% 96%;animation:breathe 5.2s ease-in-out infinite;animation-delay:inherit}
+.ch[data-anim="sit"] .ch-img{animation:typing 3.4s ease-in-out infinite}
+.ch[data-anim="focus"] .ch-img{animation:focus 5.6s ease-in-out infinite}
+.ch[data-anim="worried"] .ch-img{animation:worried 1.7s ease-in-out infinite}
+.ch[data-anim="stretch"] .ch-img{animation:stretch 2.4s ease-in-out 2}
+.ch.walking .ch-img{animation:walkbob .5s ease-in-out infinite}
+.ch[data-anim="walk"] .ch-img{animation:walkbob .5s ease-in-out infinite}
+.ch[data-anim="rest"] .ch-img{animation:rest 7.5s ease-in-out infinite}
+.ch[data-anim="sit"] .ch-img,.ch[data-anim="focus"] .ch-img,.ch[data-anim="rest"] .ch-img{
+  animation-delay:inherit}
+/* 앉은 자세 — 목·어깨 축 회전만 (위아래 바운스·크기 변화 없음) */
+.ch.seated .ch-img{transform-origin:50% 58%}
+.ch.seated[data-anim="sit"] .ch-img{animation:seatwork 6.2s ease-in-out infinite;animation-delay:inherit}
+.ch.seated[data-anim="focus"] .ch-img{animation:seatfocus 8.4s ease-in-out infinite;animation-delay:inherit}
+.ch.seated[data-anim="rest"] .ch-img{animation:seatrest 9.5s ease-in-out infinite;animation-delay:inherit}
+.ch.seated[data-anim="meet"] .ch-img{animation:seatmeet 7.4s ease-in-out infinite;animation-delay:inherit}
+@keyframes breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-.5%) scale(1.004,.996)}}
+/* ── 앉아서 업무 (v9e · 지시 -mx2rjmk68q70b) ────────────────────────
+   몸 전체가 위아래로 들썩이거나 커졌다 작아지는 효과(typing·breathe 의
+   translateY·scale)는 앉은 자세에서 쓰지 않는다. 대신 목·어깨 높이(박스 58%)를
+   축으로 아주 작게 회전해 고개를 모니터 쪽으로 움직이고, 손끝은 수평으로만
+   살짝 흔들리게 해 타이핑하는 느낌만 남긴다. */
+@keyframes seatwork{0%,100%{transform:rotate(0deg) translateX(0)}
+  14%{transform:rotate(-.95deg) translateX(-.12%)}
+  31%{transform:rotate(.4deg) translateX(.07%)}
+  47%{transform:rotate(-.8deg) translateX(-.1%)}
+  68%{transform:rotate(.35deg) translateX(.05%)}
+  84%{transform:rotate(-.45deg) translateX(-.04%)}}
+@keyframes seatfocus{0%,100%{transform:rotate(0deg)}
+  28%{transform:rotate(-.7deg)}58%{transform:rotate(.45deg)}82%{transform:rotate(-.25deg)}}
+@keyframes seatrest{0%,100%{transform:rotate(0deg)}
+  34%{transform:rotate(-.9deg)}56%{transform:rotate(.35deg)}78%{transform:rotate(-.55deg)}}
+@keyframes seatmeet{0%,100%{transform:rotate(0deg)}
+  30%{transform:rotate(-.6deg)}62%{transform:rotate(.3deg)}}
+@keyframes rest{0%,100%{transform:translateY(0) rotate(0deg)}35%{transform:translateY(-.6%) rotate(-.5deg)}
+  55%{transform:translateY(-.25%) rotate(.35deg)}70%{transform:translateY(-.7%) rotate(-.2deg)}}
+@keyframes typing{0%,100%{transform:translateY(0)}25%{transform:translateY(-.9%)}40%{transform:translateY(.2%)}
+  62%{transform:translateY(-.7%)}78%{transform:translateY(.1%)}}
+@keyframes focus{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-.4%) rotate(-.3deg)}}
+@keyframes worried{0%,100%{transform:translate(0,0)}25%{transform:translate(-.6%,0) rotate(-.6deg)}
+  50%{transform:translate(.5%,0) rotate(.5deg)}75%{transform:translate(-.3%,0)}}
+@keyframes stretch{0%,100%{transform:translateY(0) scale(1)}30%{transform:translateY(-3%) scale(.985,1.03)}
+  60%{transform:translateY(-1.5%) scale(1.01,.99)}}
+@keyframes walkbob{0%{transform:translateY(0) rotate(-1.1deg)}
+  25%{transform:translateY(-3.2%) rotate(0deg)}
+  50%{transform:translateY(0) rotate(1.1deg)}
+  75%{transform:translateY(-3.2%) rotate(0deg)}
+  100%{transform:translateY(0) rotate(-1.1deg)}}
+.ch.resting .ch-tag .dot.rest{animation:pulse 3.6s ease-in-out infinite}
+
+/* 커피 김 */
+.ch-steam{position:absolute;left:50%;bottom:36%;width:30%;height:30%;transform:translateX(-50%);
+  opacity:0;transition:opacity .5s;pointer-events:none}
+.ch-steam.on{opacity:1}
+.ch-steam i{position:absolute;bottom:0;left:50%;width:14%;height:34%;border-radius:50%;
+  background:linear-gradient(180deg,rgba(255,255,255,.75),rgba(255,255,255,0));
+  filter:blur(2px);opacity:0;animation:steam 5.4s ease-in-out infinite;animation-delay:var(--d,0s)}
+.ch-steam i:nth-child(2){left:34%;animation-delay:calc(var(--d,0s) + 1.6s);height:28%}
+.ch-steam i:nth-child(3){left:64%;animation-delay:calc(var(--d,0s) + 3.1s);height:38%}
+@keyframes steam{0%{opacity:0;transform:translate(-50%,6px) scale(.7)}
+  25%{opacity:.5}55%{opacity:.36}100%{opacity:0;transform:translate(-50%,-26px) scale(1.35)}}
+
+.scene.no-anim .ch .ch-img{animation:none !important}
+.scene.no-anim .ch-steam{display:none}
+
+/* ── 씬 도구 (줌·애니메이션) ── */
+.stage-tools{position:absolute;left:1.4%;bottom:3.2%;display:flex;gap:5px;z-index:9}
+.tbtn{appearance:none;width:clamp(22px,2.5%,34px);aspect-ratio:1;border-radius:10px;cursor:pointer;
+  background:rgba(255,252,246,.92);border:1px solid rgba(226,204,175,.95);color:#7a5231;
+  font-size:clamp(10px,1.1vw,14px);font-weight:900;display:grid;place-items:center;
+  box-shadow:0 4px 10px rgba(90,60,30,.14);transition:.15s;padding:0;line-height:1}
+.tbtn:hover{background:#fff;transform:translateY(-1px)}
+.tbtn.off{color:#b9aa97;background:rgba(245,238,228,.8)}
+
+/* ── 사무실 아래: 비서 현황 — 사원증(증명사진) 카드 ── */
+.side{display:grid;grid-template-columns:1fr;gap:12px;margin-bottom:14px}
+.side .card{margin:0}
+.teamd #teamMini{display:grid;grid-template-columns:repeat(auto-fit,minmax(196px,1fr));gap:10px}
+.tm{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:0 10px;
+  padding:11px 12px;border-radius:18px;cursor:pointer;min-width:0;position:relative;
+  background:linear-gradient(180deg,#fffdf8 0%,#fbf5e9 100%);
+  border:1px solid #eee0c9;box-shadow:0 2px 8px rgba(120,84,44,.05);
+  transition:transform .16s,box-shadow .16s,border-color .16s,background .16s}
+.tm:hover{transform:translateY(-2px);border-color:#e2cfae;box-shadow:0 9px 20px rgba(120,84,44,.11)}
+.tm:focus-visible{outline:2px solid #a9c9b3;outline-offset:2px}
+.tm.sel{border-color:#a9c9b3;background:linear-gradient(180deg,#f8fdf9,#eef7f0);box-shadow:0 0 0 2px #e1efe4}
+.tm.dim{opacity:.45}
+.tm .tav{grid-row:1/span 2;grid-column:1;width:58px;height:58px;border-radius:16px;overflow:hidden;
+  background:#f7f1e5;border:1px solid #ecdfc8;box-shadow:inset 0 -2px 6px rgba(180,140,90,.10)}
+.tm .tav img{width:100%;height:100%;object-fit:cover;object-position:50% 20%;display:block}
+.tm .tinf{grid-column:2;grid-row:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tm .tnm{font-size:12.5px;font-weight:900;color:#43301f;display:flex;align-items:center;gap:5px;letter-spacing:-.2px}
+.tm .tnm .dot{width:6px;height:6px;border-radius:50%;background:#c1ab92;flex:none}
+.tm .tnm .dot.rest{background:#9fbfa8}.tm .tnm .dot.on,.tm .tnm .dot.done{background:#2fbf6a}
+.tm .tnm .dot.work,.tm .tnm .dot.wait{background:#f0a13a}.tm .tnm .dot.focus{background:#5b7cfa}
+.tm .tnm .dot.err{background:#d14b3a}.tm .tnm .dot.off{background:#9b9187}
+.tm .tsk{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:10.5px;color:#9c8873;font-weight:700;line-height:1.35;overflow:hidden;margin-top:2px;min-height:1.35em}
+.tm .tst{grid-column:2;grid-row:2;justify-self:start;display:inline-flex;align-items:center;width:-moz-fit-content;width:fit-content;
+  font-size:9.5px;font-weight:900;letter-spacing:-.1px;border-radius:999px;padding:2px 8px;margin-top:5px;white-space:nowrap;
+  background:#f2efe7;color:#8a7a66;border:1px solid #e9e1d3}
+.tm .tst.t-work,.tm .tst.t-focus{background:#fdf1de;border-color:#f0d8b0;color:#9a6a22}
+.tm .tst.t-on,.tm .tst.t-done{background:#e9f6ee;border-color:#cfe7d7;color:#2a8a52}
+.tm .tst.t-wait{background:#fdf6e8;border-color:#f0e0be;color:#8a6420}
+.tm .tst.t-err{background:#fbebe7;border-color:#efcfc7;color:#a8402f}
+.tm .tst.t-rest{background:#eff4ee;border-color:#dbe7dc;color:#6c8a72}
+.tm .tst.t-off{background:#f1eeea;border-color:#e5dfd6;color:#8d8378}
+.tm.live .tst.t-work{box-shadow:0 0 0 0 rgba(240,161,58,.35);animation:tmPulse 2.4s ease-in-out infinite}
+@keyframes tmPulse{0%,100%{box-shadow:0 0 0 0 rgba(240,161,58,.32)}50%{box-shadow:0 0 0 4px rgba(240,161,58,0)}}
+.scene.no-anim ~ * .tm .tst,body.noanim .tm .tst{animation:none !important}
+
+/* ── 비서 현황: 빈 칸 없이 카드가 폭을 나눠 채움 ── */
+.side{align-items:stretch}
+.side .card{display:flex;flex-direction:column}
+.teamd #teamMini{flex:1 1 auto;align-content:start;align-items:stretch}
+
+/* 섹션 헤더 */
+
+/* 대시보드 2단 — 데스크 카드는 폭 전체, 안쪽 데스크는 2열로 빈 공간 없이 */
+.dashgrid{display:grid;grid-template-columns:1fr;gap:13px;align-items:start;grid-auto-rows:min-content}
+@media(min-width:1080px){ .dashgrid{grid-template-columns:1fr 1fr;gap:16px} }
+/* 로그인 전에는 카드가 한 장뿐이라 오른쪽 빈 칸이 남지 않도록 1단 */
+body.locked .dashgrid{grid-template-columns:1fr}
+.dashgrid .card{display:flex;flex-direction:column}
+#deskList{display:flex;flex-direction:column;gap:8px}
+@media(min-width:1080px){
+  .dashgrid > .card:first-child{grid-column:1/-1}
+}
+/* 새 지시·공유 메모 카드가 빠진 뒤: 오른쪽 칸이 비지 않도록 6개 실데이터 카드를 두 단으로 */
+@media(min-width:1080px){
+  .dashgrid > #dashSections{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+  .dashgrid > #dashSections > .sect{margin:0}
+}
+/* 데이터가 없는 대시보드 블록은 자리를 차지하지 않게 (빈 칸 방지) */
+.dashgrid > #reviewSect:empty,
+.dashgrid > #shortsSect:empty,
+.dashgrid > #dashSections:empty{display:none}
+
+/* 데스크 카드: 왼쪽 이름·오른쪽 업무 목록 (좁으면 아래로) */
+#deskList .desk .dtasks{min-width:0;flex:1 1 320px;display:flex;flex-direction:column;gap:6px}
+#deskList .desk .dtasks .tlist{margin:0}
+@media(min-width:900px){
+  #deskList .desk{display:grid;grid-template-columns:52px minmax(160px,300px) minmax(0,1fr);
+    gap:12px;align-items:start;padding:10px 12px}
+  #deskList .desk .dtasks{flex:none}
+}
+@media(max-width:899px){
+  #deskList .desk{flex-wrap:wrap}
+  #deskList .desk .dtasks{flex:1 1 100%;margin-left:0}
+}
+@media(max-width:560px){
+  /* 모바일: 오늘의 데스크도 사원증 카드 2열 — 업무 목록은 카드를 눌러 상세에서 확인 */
+  #deskList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #deskList .desk{flex-direction:column;align-items:stretch;gap:6px;padding:10px 10px 11px;border-radius:16px;margin-bottom:0;min-width:0}
+  #deskList .desk .df{width:46px;height:46px}
+  #deskList .desk .dm{width:100%}
+  #deskList .desk .dn{font-size:13px;gap:4px;line-height:1.25}
+  #deskList .desk .drole{font-size:9.5px;margin-top:2px}
+  #deskList .desk .dsum{font-size:10.5px;margin-top:3px;-webkit-line-clamp:3}
+  #deskList .desk .dhp{flex-direction:column;align-items:flex-start;gap:3px;margin-top:5px}
+  #deskList .desk .dhp-b{width:100%;max-width:none}
+  #deskList .desk .dtasks{display:none}
+  #deskList .desk .dcnt{display:block}
+}
+.desk .dcnt{display:none;font-size:9px;font-weight:900;letter-spacing:-.1px;color:#7d6a55;
+  background:#f7f0e4;border:1px solid #eaddc7;border-radius:999px;padding:3px 7px;margin-top:6px;text-align:center}
+.dashgrid .card{margin:0}
+
+/* 모바일 */
+@media(max-width:700px){
+  .stage{border-radius:18px}
+  .scene{border-radius:18px}
+  .stage-tools{left:auto;right:2%;bottom:2.4%;gap:3px}
+  .tbtn{width:20px;border-radius:8px;font-size:10px}
+  /* 전광판은 matrix3d 로 배경 프레임에 붙어 있으므로 위치·크기를 따로 바꾸지 않는다 */
+  .wallspot:hover{box-shadow:inset 0 0 0 6px rgba(255,236,205,.45)}
+  .wallboard .wb-head i{display:none}
+  .ch-tag{box-shadow:0 1px 4px rgba(90,60,30,.2)}
+  .ch-tag em{display:none}
+  .side{gap:10px}
+  .teamd #teamMini{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .tm{grid-template-columns:52px minmax(0,1fr);gap:0 9px;padding:9px 10px;border-radius:16px}
+  .tm .tav{width:52px;height:52px;border-radius:14px}
+  .tm .tnm{font-size:12px}
+  .tm .tsk{font-size:10px}
+  .tm .tst{font-size:9px;padding:2px 7px}
+}
+
+/* 헤더 진행 상태 칩 (진행 중·오류일 때만 보임) */
+.syncstat{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:900;
+  border-radius:999px;padding:5px 9px;white-space:nowrap;border:1px solid transparent}
+.syncstat[hidden]{display:none}
+.syncstat.run{color:#8a5a1f;background:#fdf1dc;border-color:#eed9b4}
+.syncstat.err{color:#a83b28;background:#fbe9e4;border-color:#f0cabe}
+
+/* 동기화 오류 알림 바 (오류일 때만 보임) */
+.syncbar{display:flex;align-items:center;gap:9px;margin:0 0 12px;padding:9px 12px;border-radius:13px;
+  background:linear-gradient(180deg,#fffaf8,#fbeee9);border:1px solid #f0cabe;box-shadow:0 6px 16px rgba(160,60,40,.08)}
+.syncbar[hidden]{display:none}
+.syncbar .sbi{flex:none;width:22px;height:22px;border-radius:8px;display:grid;place-items:center;
+  background:#f6d9d1;color:#a83b28;font-size:12px;font-weight:900}
+.syncbar .sbt{min-width:0;flex:1;font-size:11.5px;font-weight:700;color:#7a4a3c;line-height:1.45}
+.syncbar .sbt b{font-weight:900;color:#a83b28;margin-right:3px}
+.syncbar .synbtn.sm{flex:none;padding:5px 9px;font-size:10.5px}
+.syncbar .sx{flex:none;appearance:none;border:0;background:transparent;color:#b08b7f;font-size:16px;
+  line-height:1;cursor:pointer;padding:2px 4px;border-radius:7px}
+.syncbar .sx:hover{background:#f6e2db;color:#8a5a4a}
+
+/* 탭을 내용 폭에 맞춤 (v6) */
+.tabs{display:inline-flex;width:auto;gap:6px;background:#fffdf9;border:1px solid #f0e2cd;border-radius:14px;padding:4px;box-shadow:0 4px 12px rgba(139,90,43,.05);margin-bottom:12px}
+.tabs .tab{flex:0 0 auto;padding:8px 14px;border-radius:11px}
+@media(max-width:560px){ .tabs{display:flex;width:100%} .tabs .tab{flex:1 1 0;text-align:center} }
+
+/* ══ 회의실 첨부 (실시간 지시) ══ */
+.composer{position:relative}
+.attbtn{flex:none;width:38px;height:38px;border-radius:11px;border:1px solid #ecdcc6;background:#fbf3e7;
+  color:#7a5231;font-size:16px;line-height:1;cursor:pointer;display:grid;place-items:center;transition:.15s;padding:0}
+.attbtn:hover{background:#fff;border-color:#dcc6a6;transform:translateY(-1px)}
+.attbtn:active{transform:none}
+.atthint{margin:2px 2px 0;font-size:10px;color:#a89a88;font-weight:700}
+.attTray{display:flex;flex-wrap:wrap;gap:6px}
+.attTray[hidden]{display:none}
+.attchip{display:inline-flex;align-items:center;gap:6px;background:#fffdf8;border:1px solid #ecdcc6;
+  border-radius:11px;padding:4px 5px 4px 6px;max-width:100%;box-shadow:0 2px 6px rgba(139,90,43,.06)}
+.attchip img{width:26px;height:26px;object-fit:cover;border-radius:7px;flex:none}
+.attchip i{width:26px;height:26px;display:grid;place-items:center;background:#f6ead9;border-radius:7px;font-style:normal;flex:none}
+.attchip b{font-size:11px;font-weight:800;color:#5b4632;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attchip em{font-style:normal;font-size:9.5px;color:#a89a88;font-weight:800}
+.attchip button{appearance:none;border:0;background:#f3e6d5;color:#8a6a45;width:18px;height:18px;border-radius:50%;
+  cursor:pointer;font-size:11px;line-height:1;display:grid;place-items:center;flex:none}
+.attchip button:hover{background:#e9d5bd}
+.dropveil{position:absolute;inset:-6px;border-radius:14px;border:2px dashed #7aa98a;background:rgba(232,245,236,.82);
+  display:none;place-items:center;z-index:6;pointer-events:none}
+.dropveil.on{display:grid}
+.dropveil span{font-size:12.5px;font-weight:900;color:#3f6b4d;background:#fff;border-radius:999px;padding:6px 12px;
+  border:1px solid #cfe3d4;box-shadow:0 4px 12px rgba(60,110,75,.12)}
+.bubble .atts{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px}
+.bubble .atts.imgs{gap:6px}
+.att-img{appearance:none;border:0;padding:0;background:none;cursor:zoom-in;border-radius:10px;overflow:hidden;
+  line-height:0;box-shadow:0 3px 10px rgba(90,60,30,.14);transition:.15s}
+.att-img:hover{transform:translateY(-1px);box-shadow:0 6px 14px rgba(90,60,30,.2)}
+.att-img img{width:128px;height:96px;object-fit:cover;display:block;border-radius:10px}
+.att-file{display:inline-flex;align-items:center;gap:6px;text-decoration:none;background:#fffdf8;border:1px solid #ecdcc6;
+  border-radius:10px;padding:6px 9px;max-width:240px}
+.att-file:hover{background:#fff;border-color:#dcc6a6}
+.att-file .fi{font-size:13px;flex:none}
+.att-file .fn{font-size:11px;font-weight:800;color:#5b4632;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att-file .fs{font-size:9.5px;color:#a89a88;font-weight:800;flex:none}
+.attLightbox{position:fixed;inset:0;background:rgba(24,18,12,.82);display:none;place-items:center;z-index:99;cursor:zoom-out;padding:24px}
+.attLightbox.on{display:grid}
+.attLightbox figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:94vw;max-height:92vh}
+.attLightbox img{max-width:94vw;max-height:84vh;border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.5);background:#fff}
+.attLightbox figcaption{color:#f4ecdf;font-size:11.5px;font-weight:800;opacity:.9}
+@media(max-width:700px){ .att-img img{width:104px;height:78px} .atthint{font-size:9.5px} }
+
+/* 모바일 헤더 정리 */
+@media(max-width:560px){
+  .topbar{padding:2px 2px 10px;gap:8px}
+  .brand{gap:8px}
+  .pandamark{width:38px;height:38px;border-radius:12px}
+  .pandamark svg{width:23px;height:23px}
+  .btext h1{font-size:16.5px;gap:0}
+  .btext h1 .bq{display:none}
+  .btext .acct{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
+  .tb-right{gap:6px}
+  .tb-right .synbtn.all{padding:6px 9px;font-size:10.5px}
+  .syncstat{display:none}
+  .syncbar{padding:8px 10px;gap:7px}
+  .syncbar .sbt{font-size:10.5px}
+  .iconbtn{width:32px;height:32px}
+}
+
+/* ── 업무 중 모니터 바라보기(후면) ──────────────────────────────
+   기존 에셋에는 후면 '착석' 이미지가 없어 8방향 중 후면(dir-4)을 앉은 높이로
+   내려 쓰고, 책상 전경(fg-desks-*)이 하반신을 가리게 한다.
+   앞줄 책상은 카메라에 가까워 다리가 드러나므로 허리 아래를 부드럽게 지운다
+   (뒤에 있는 의자·책상이 비쳐 보여 '앉은' 모습으로 읽힌다). */
+/* ── 앉은 자세: 다리 페이드 ─────────────────────────────
+   새 배경에는 전경 컷아웃이 없어, 앉은 캐릭터의 다리(스프라이트 아래쪽)를
+   부드럽게 지워 의자·책상에 앉은 모습으로 읽히게 한다. */
+.ch.sitback .ch-img{transform-origin:50% 50%;translate:0 2%;scale:1.01}
+.ch.legfade .ch-img{
+  -webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,1) 0%,rgba(0,0,0,1) 58%,rgba(0,0,0,.72) 74%,rgba(0,0,0,.28) 86%,rgba(0,0,0,0) 95%);
+  mask-image:linear-gradient(to bottom,rgba(0,0,0,1) 0%,rgba(0,0,0,1) 58%,rgba(0,0,0,.72) 74%,rgba(0,0,0,.28) 86%,rgba(0,0,0,0) 95%)}
+/* ── 1층 책상 의자 착석 (v9j · 지시 -mx3239brn8x9r / -mx32ea5c6t441) ────────
+   의자 등받이 전경을 캐릭터 앞에 두고(z 8500/9600), 등받이 좌우로 삐져나오던
+   엉덩이·허벅지(스프라이트 엉덩이 68% 아래)를 이 마스크로 지운다. 등받이가 가운데를
+   이미 가리므로 마스크는 허리(60%)부터 아래로만 부드럽게 사라진다 — 상체·팔은 그대로 남고
+   legfade 처럼 허리 위가 반투명해지지 않아 로고 위로 비쳐 보이지 않는다. */
+.ch.chairfade .ch-img{
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 60%,rgba(0,0,0,0) 73%);
+  mask-image:linear-gradient(to bottom,#000 0%,#000 60%,rgba(0,0,0,0) 73%)}
+.ch.sitback .ch-shadow{bottom:12%;width:44%;opacity:.28}
+.ch.small .ch-tag{font-size:max(6px,calc(var(--sc,1) * 9.4px))}
+.ch.small .ch-tag em{font-size:.9em}
+
+/* ── 협업 업무 상세 (캐릭터 팝업) ──────────────────────── */
+.cm-cl{border:1px solid #e9dcc6;border-radius:13px;padding:9px 11px;margin-top:7px;
+  background:linear-gradient(180deg,#fffdf8,#fbf5ea)}
+.cm-cl-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cm-cl-h b{font-size:12.5px;font-weight:900;color:#3d2c1c;letter-spacing:-.2px}
+.cm-cl-badge{font-size:9.5px;font-weight:900;border-radius:999px;padding:3px 8px;white-space:nowrap}
+.cm-cl-badge.own{background:#e9f6ee;border:1px solid #cfe7d7;color:#2a8a52}
+.cm-cl-badge.sup{background:#eef1fb;border:1px solid #d5ddf4;color:#3f5aa8}
+.cm-cl-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:5px;font-size:10.5px;color:#8b7a66;font-weight:700}
+.cm-cl-meta b{color:#5b4632;font-weight:900}
+.cm-cl-prog{margin-top:6px;font-size:10.5px;color:#8b7a66;font-weight:700}
+.cm-cl-prog b{color:#2a8a52;font-weight:900}
+.cm-cl-prog .cm-bar{margin-top:4px;height:7px}
+.cm-cl-sub{list-style:none;margin:7px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.cm-cl-sub li{display:flex;align-items:baseline;gap:7px;font-size:10.5px;line-height:1.35}
+.cm-cl-sub li b{flex:none;color:#3f5aa8;font-weight:900}
+.cm-cl-sub li span{flex:1;min-width:0;color:#6b5a48;font-weight:700}
+.cm-cl-sub li em{flex:none;font-style:normal;font-weight:900;color:#2a8a52}
+
+/* ── 전체화면(가로) ───────────────────────────────────────── */
+.stage:fullscreen,.stage:-webkit-full-screen{width:100vw;height:100vh;border-radius:0;
+  background:#0d1018;display:flex;align-items:center;justify-content:center}
+.stage:fullscreen .scene,.stage:-webkit-full-screen .scene{width:100%;height:auto;max-height:100vh;
+  border-radius:0;aspect-ratio:1672/941}
+.stage:fullscreen .stage-tools{bottom:4%;left:2%;right:auto}
+#fsBtn.on{color:#3f6b4d;background:rgba(232,245,236,.95);border-color:#bcd9c5}
+
+/* ── 모바일: 오피스 영역 좌우 여백 최소화 ─────────────────────── */
+@media(max-width:700px){
+  .shell{padding:6px 6px 26px}
+  .topbar{padding:4px 2px 8px}
+  .hero{margin-bottom:8px}
+  .stage{border-radius:12px;border-left:0;border-right:0;margin:0 -6px;width:calc(100% + 12px)}
+  .scene{border-radius:12px}
+  .stage-tools{left:1.6%;right:auto;bottom:2%}
+}
+@media(max-height:520px) and (orientation:landscape){
+  .shell{padding:4px 4px 16px;max-width:none}
+  .hero{margin-bottom:6px}
+  .stage{border-radius:10px;margin:0 -4px;width:calc(100% + 8px)}
+  .tabs{margin-bottom:8px}
+}
+
+/* 커피 김 또렷하게 */
+.ch-steam{bottom:30%;height:30%;width:30%;filter:drop-shadow(0 0 2px rgba(255,255,255,.35))}
+.ch-steam i{background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,0));width:16%;height:40%}
+
+/* 서 있는 캐릭터 바닥 그림자 또렷하게 */
+.ch .ch-shadow{opacity:.85;width:56%;height:7.5%}
+.ch.seated .ch-shadow{opacity:.22}
+
+/* ══ 모바일 전용 (≤768px) — 사무실 전체가 한눈에 ═════════════════════
+   · 사무실 상자(.stage)를 장면 비율(1672:941 ≈ 16:9)에 맞춰 높이를 자동으로
+     잡는다. 예전의 74dvh 고정 높이는 16:9 장면보다 세로로 길어 위아래에 카드
+     배경색 여백이 남았고, 기본 시점이 덮음(cover) 배율이라 좌우가 잘렸다.
+     (지시 -mx2rmvta3bfk6)
+   · 그래서 첫 화면은 줌 1.0 '전체 보기' — 왼쪽 회의실부터 오른쪽 휴게실까지,
+     2층과 1층 6책상이 잘림·왜곡 없이 다 들어온다. 확대는 ＋·핀치로.
+   · PC(>768px) 화면은 그대로 둔다.
+   · 그 아래 비서 현황은 컴팩트한 2열 사원증 카드로 줄인다. */
+@media(max-width:768px){
+  .shell{max-width:none;padding:2px 8px 18px}
+
+  /* ── 헤더: 한 줄, 높이 최소 ── */
+  .topbar{padding:2px 0 5px;gap:6px;flex-wrap:nowrap;align-items:center}
+  .brand{gap:7px;align-items:center}
+  .pandamark{width:28px;height:28px;border-radius:9px}
+  .pandamark svg{width:18px;height:18px}
+  .btext{display:block;min-width:0}
+  .btext h1{font-size:13.5px;line-height:1.15;gap:4px;flex-wrap:nowrap;white-space:nowrap;letter-spacing:-.4px}
+  .btext h1 .bq{font-size:8px;padding:1px 5px;letter-spacing:-.2px}
+  .btext .acct{display:none}
+  .tb-right{gap:4px;flex-wrap:nowrap;margin-left:auto}
+  .conn{padding:3px 6px;font-size:9px;gap:3px}
+  .conn .dot{width:5px;height:5px;box-shadow:0 0 0 2px rgba(47,191,106,.15)}
+  .synbtn.all{font-size:9.5px;padding:4px 6px;border-radius:8px;gap:3px}
+  .iconbtn.logout{width:26px;height:26px;font-size:12px;border-radius:8px}
+
+  /* ── 2탭 메뉴: 얇은 세그먼트 한 줄 ── */
+  .tabs{display:flex;width:auto;margin:0 0 4px;padding:2px;gap:2px;border-radius:10px}
+  .tabs .tab{flex:1 1 0;padding:5px 6px;font-size:11.5px;gap:4px;border-radius:8px;letter-spacing:-.2px}
+  .tabs .tab .ico{font-size:12px}
+  .syncbar{margin:0 0 5px;padding:6px 8px}
+  .syncbar .sbt{font-size:10.5px}
+
+  /* ── 사무실: 폭 꽉 채우고 높이는 장면 비율(16:9) 그대로 ── */
+  .hero{margin:0 0 46px}
+  .stagewrap{width:100%}
+  .stage{
+    height:auto;aspect-ratio:1672/941;
+    width:calc(100% + 16px);margin:0 -8px;
+    border-radius:14px;border-left:0;border-right:0;border-top:0;
+    display:block;
+    box-shadow:0 12px 28px rgba(120,80,45,.13),inset 0 1px 0 #fff
+  }
+  .scene{flex:none;width:100%;height:auto;aspect-ratio:1672/941;border-radius:14px;z-index:1;
+    box-shadow:0 10px 28px rgba(96,62,28,.18)}
+  /* 위아래 여백 없음: stage 높이가 장면 높이와 같으므로 카드 배경색이 남지 않고,
+     블러 배경(::before/::after)도 두지 않는다. */
+  .stage::before,.stage::after{display:none}
+  .stage.whole{height:auto}
+  /* 도구 버튼: 사무실 전체 보기에서는 카드 높이가 장면과 같아지므로 사무실 그림을
+     가리지 않게 카드 바로 아래 오른쪽에 둔다(대표님 캐처와 같은 자리). */
+  .stage-tools{left:auto;right:4px;top:100%;bottom:auto;margin-top:6px;gap:6px}
+  .tbtn{width:34px;height:34px;border-radius:10px;font-size:14px;touch-action:manipulation}
+  /* 전체화면에서는 도구가 #stage 안으로 옮겨오므로 기존처럼 화면 안쪽에 */
+  .stage:fullscreen .stage-tools,.stage:-webkit-full-screen .stage-tools{top:auto;left:auto;right:10px;bottom:10px}
+
+  /* ── 비서 현황: 더 컴팩트한 2열 사원증 카드 ── */
+  .side{margin-bottom:8px;gap:8px}
+  .side .card{padding:10px 10px 11px;border-radius:16px}
+  .teamd .dhead{margin:0 2px 7px}
+  .teamd .dhead h2{font-size:14px;letter-spacing:-.3px}
+  .teamd .dhead .meta{font-size:9.5px}
+  .teamd #teamMini{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .tm{grid-template-columns:40px minmax(0,1fr);gap:0 7px;padding:6px 8px;border-radius:12px}
+  .tm .tav{width:40px;height:40px;border-radius:11px}
+  .tm .tnm{font-size:11.5px;gap:4px}
+  .tm .tnm .dot{width:5px;height:5px}
+  .tm .tsk{font-size:9.5px;line-height:1.3;-webkit-line-clamp:1;margin-top:1px;min-height:0}
+  .tm .tst{font-size:8.5px;padding:1px 6px;margin-top:3px}
+
+  /* 사무실 아래 카드들은 좌우 8px만 (본문 여백) */
+  .dashgrid,.officetasks,.lockbar,.quickbar,.filterbar,.guide,footer{margin-left:0;margin-right:0}
+}
+
+/* 아주 좁은 폰(≤380px): 헤더에서 연결 배지를 점만 남긴다 */
+@media(max-width:380px){
+  .conn{padding:4px 5px;font-size:0;gap:0}
+  .conn .dot{width:6px;height:6px}
+  .btext h1{font-size:12.5px}
+  .btext h1 .bq{display:none}
+}
+
+/* ── 착석 전용 스프라이트 (v9) ──────────────────────────────────
+   스프라이트는 512 캔버스·발끝 y=480·그림 높이 437 로 정규화되어 있다.
+   translate 값은 의자 등받이 위로 머리가 나오고 다리가 등받이에 가려지는 높이 보정. */
+/* 앉은 포즈 — 엉덩이를 좌석에 맞추는 보정은 scene.js place()가 transform 으로 준다.
+   (여기 translate 를 쓰면 중복 보정되므로 태그 위치만 조정한다) */
+.ch.sitwork .ch-tag{bottom:calc(100% - 2.4%)}
+.ch.sitrest .ch-tag{bottom:calc(100% - 2.4%)}
+.ch.sitmeet .ch-tag{bottom:calc(100% - 2.4%)}
+/* 의자 등받이 전경 — 캐릭터 위(z JS 설정)로 올라간다 */
+.chairfg{display:none}
+.chairfg.on{display:block}

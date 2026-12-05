@@ -1,0 +1,784 @@
+/* ─────────────────────────────────────────────────────────────
+   PICKLE RACE PARK · 데이터 계층
+   Firebase Realtime Database(/office) 실시간 구독 + 실제 업무 데이터 파생
+   — 움직임·상태 계산은 전부 이 파일의 순수 JavaScript. AI 호출 0회.
+   — 진행률은 저장된 값(progress/subTasks)만 사용한다. 시간이 지났다고
+     진행률을 올리지 않는다. 값이 없으면 '미확인'으로 남긴다.
+   ───────────────────────────────────────────────────────────── */
+export const DB_URL = 'https://yeeun-pickle-office-default-rtdb.asia-southeast1.firebasedatabase.app';
+export const ROOT = 'office';
+export const SECURE_ROOT = 'secure';
+export const FIREBASE_CFG = {
+  apiKey: 'AIzaSyBNpqJoYUod3dEVKM_hRohbserqNHcXRy4',
+  authDomain: 'yeeun-pickle-office.firebaseapp.com',
+  databaseURL: DB_URL,
+  projectId: 'yeeun-pickle-office',
+  messagingSenderId: '815672913889'
+};
+export const ALLOW_EMAILS = [
+  'ehdqkddhksvo@gmail.com',   /* 최예은 (대표) */
+  'sar0608zzz@gmail.com',     /* 아라 */
+  'shinay0520@gmail.com'      /* 아영 */
+];
+
+/* ── 출전 명단 (중복 생성 금지: 이 배열이 유일한 원본)
+   슈슈 「비서 6인 시각 아이덴티티 & 연출 모션 가이드 v1.0」 §2 팔레트 그대로 ──
+   2026-12-03 Issue #5: 닷(dot)을 정식 7번째 비서로 추가한다. 6인은 그대로 유지하고,
+   배열 길이를 세는 코드(트랙 레인·마방·카운트)는 모두 이 배열에서 파생한다. ── */
+export const CHARS = [
+  { key:'popo', name:'포포', horse:'King', no:1, emoji:'🐣',
+    primary:'#F2B705', deep:'#1E2A4A', accent:'#FFF7DB',
+    silk:'#1E2A4A', silkAlt:'#F2B705', silkFg:'#FFFFFF', plate:{ bg:'#1E2A4A', fg:'#F2B705' },
+    coat:'#E3C07A', mane:'#F7E7C4', hoof:'#141414', sock:null,
+    tack:{ saddle:'#1E2A4A', pad:'#1E2A4A', stitch:'#F2B705' },
+    sig:'square', build:1.08, neck:1.10, division:'비서실',
+    role:'비서실장 · 총괄', duties:'전체 업무 배분·우선순위 · 비서별 진행상황 · 자동화·토큰 관리' },
+  { key:'shushu', name:'슈슈', horse:'Story', no:2, emoji:'✨',
+    primary:'#8B5CF6', deep:'#5B21B6', accent:'#C4B5FD',
+    /* 이름표 배경은 Deep(#5B21B6) — Primary 배경은 흰 글자와 4.24:1로 4.5:1 미달 */
+    silk:'#8B5CF6', silkAlt:'#C4B5FD', silkFg:'#FFFFFF', plate:{ bg:'#5B21B6', fg:'#FFFFFF' },
+    coat:'#BDB6DC', mane:'#4C3A78', hoof:'#2E2547', sock:null,
+    tack:{ saddle:'#4C1D95', pad:'#C4B5FD', stitch:'#FFFFFF' },
+    sig:'braid', build:0.95, neck:0.92, division:'콘텐츠',
+    role:'작가 · 영상', duties:'원고 작성 · 쇼츠 기획·대본 · 영상 제작' },
+  { key:'shudi', name:'슈디', horse:'Build', no:3, emoji:'🫛',
+    primary:'#475569', deep:'#1E293B', accent:'#22D3EE',
+    silk:'#475569', silkAlt:'#22D3EE', silkFg:'#FFFFFF', plate:{ bg:'#1E293B', fg:'#22D3EE' },
+    coat:'#8A94A6', mane:'#2F3A4A', hoof:'#222B36', sock:null,
+    tack:{ saddle:'#1E293B', pad:'#475569', stitch:'#22D3EE' },
+    sig:'crop', build:0.98, neck:1.0, division:'개발',
+    role:'개발·디자인 · 품질검수', duties:'GitHub 개발 · 사무실 디자인 · Firebase·자동화 · 원고·이미지 검수' },
+  { key:'piti', name:'피티', horse:'Bubble', no:4, emoji:'🫧',
+    primary:'#34D399', deep:'#047857', accent:'#ECFDF5',
+    /* 흰 배경에서 안 보이던 #F4F1EA → 가이드의 에메랄드(배지) / 민트(보조). 대비 5.2:1 */
+    silk:'#047857', silkAlt:'#34D399', silkFg:'#ECFDF5', plate:{ bg:'#ECFDF5', fg:'#047857' },
+    coat:'#F4F1EA', mane:'#8EE8C4', hoof:'#5B564B', sock:null,
+    tack:{ saddle:'#059669', pad:'#F4F1EA', stitch:'#34D399' },
+    sig:'white', build:0.93, neck:0.95, division:'전략기획본부',
+    role:'ChatGPT 콘텐츠 · 분석', duties:'키워드·순위 분석 · 원고·이미지 생성 · 콘텐츠 기획' },
+  { key:'pepe', name:'페페', horse:'Check', no:5, emoji:'✅',
+    primary:'#F2545B', deep:'#B0202E', accent:'#FFE8E0',
+    silk:'#F2545B', silkAlt:'#FFE8E0', silkFg:'#FFFFFF', plate:{ bg:'#B0202E', fg:'#FFE8E0' },
+    coat:'#A65A3A', mane:'#7A3E27', hoof:'#1A1210', sock:null,
+    tack:{ saddle:'#B0202E', pad:'#F2545B', stitch:'#FFE8E0' },
+    sig:'check', build:1.0, neck:1.08, division:'운영',
+    role:'COO · 비서실 부실장', duties:'일정·발행·성과 관리 · 순위 측정 · 비서실장 대행' },
+  { key:'cocoball', name:'코코볼', horse:'Coco', no:6, emoji:'🟠',
+    primary:'#F97316', deep:'#6B4226', accent:'#FFF3E0',
+    silk:'#F97316', silkAlt:'#6B4226', silkFg:'#2A1608', plate:{ bg:'#FFF3E0', fg:'#6B4226' },
+    coat:'#5A3A24', mane:'#241610', hoof:'#141010', sock:'#F5F0E6',
+    tack:{ saddle:'#6B4226', pad:'#F97316', stitch:'#FFF3E0' },
+    sig:'socks', build:1.06, neck:1.12, division:'사업운영',
+    role:'사업 운영 · 개인 비서', duties:'개인·여행 일정 · 매장 운영·리뷰 · 가계·생활 업무' },
+  /* 7번째 비서 — 전략기획본부. 피티와 협업하되 조사는 중복하지 않고,
+     지속 조사·자료 축적·독립 교차검증·업무 추적을 맡는다.
+     색: 기존 6인(금·라벤더·청회·에메랄드·적·주황)과 겹치지 않는 흑백 모노크롬 '잉크' 톤. */
+  { key:'dot', name:'닷', horse:'Dot', no:7, emoji:'⚫',
+    primary:'#0F172A', deep:'#020617', accent:'#F1F5F9',
+    silk:'#111827', silkAlt:'#F1F5F9', silkFg:'#FFFFFF', plate:{ bg:'#0B1220', fg:'#FFFFFF' },
+    coat:'#26292F', mane:'#0D0E12', hoof:'#08090B', sock:null,
+    tack:{ saddle:'#0B1220', pad:'#EDF1F6', stitch:'#FFFFFF' },
+    sig:'pinto', build:1.02, neck:1.04, division:'전략기획본부',
+    role:'전략기획본부 · 조사·교차검증',
+    duties:'지속 조사 · 자료 축적 · 독립 교차검증 · 업무 추적 (신규 자영업 수익사업 조사 우선)',
+    worksWith:['피티'],
+    /* 업무 전달 경로 — 연결만으로 자동 실행된다고 가정하지 않는다(실증 전 수동 전달). */
+    dispatch:{ channel:'회의실 멘션(@닷 · @dot)', auto:false, github:'미실증' } }
+];
+export const CHARS_BY_NAME = Object.fromEntries(CHARS.map(c => [c.name, c]));
+
+/* 명단에 없는 비서도 크래시 없이 렌더 (슈슈 가이드 §2 FALLBACK) */
+export const FALLBACK = {
+  key:'fallback', name:'비서', horse:'', no:0, emoji:'',
+  primary:'#9CA3AF', deep:'#374151', accent:'#E5E7EB',
+  silk:'#9CA3AF', silkAlt:'#E5E7EB', silkFg:'#1F2937', plate:{ bg:'#374151', fg:'#FFFFFF' },
+  coat:'#9A9A9A', mane:'#3F3F3F', hoof:'#1A1A1A', sock:null,
+  tack:{ saddle:'#374151', pad:'#E5E7EB', stitch:'#9CA3AF' },
+  sig:'plain', build:1.0, neck:1.0, role:'', duties:''
+};
+export function charOf(name){
+  const n = normPerson(name);
+  const hit = CHARS.find(c => c.name === n || c.key === String(name || '').toLowerCase());
+  return hit || Object.assign({}, FALLBACK, { name: n || FALLBACK.name });
+}
+
+const OWNER_ALIAS = {
+  'popo':'포포','포포':'포포',
+  'minho':'슈슈','shushu':'슈슈','슈슈':'슈슈',
+  'dongmin':'슈디','shudi':'슈디','피클':'슈디','슈디':'슈디',
+  'pity':'피티','piti':'피티','피티':'피티','chatgpt':'피티','gpt':'피티',
+  'pepe':'페페','페페':'페페','cocoball':'코코볼','코코볼':'코코볼',
+  /* 7번째 — 앱 키(dot)와 한글 이름(닷), 영문 표기(Dot)를 같은 사람으로 본다. */
+  'dot':'닷','닷':'닷',
+  'ceo':'대표','대표':'대표','대표님':'대표','예은님':'대표'
+};
+export function normPerson(v){
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  return OWNER_ALIAS[s.toLowerCase()] || OWNER_ALIAS[s] || s;
+}
+export function normName(n){ const s = String(n || '').trim(); return s === '예은님' ? '대표님' : s; }
+export function dispText(t){ return String(t || '').replace(/예은님/g, '대표님'); }
+
+/* ═══════════════════════════════════════════════════════════════
+   멘션 — 회의실·클럽하우스에서 @이름 / @key 로 지목한다.
+   '@닷' 과 '@dot' 은 같은 비서다(대소문자·영문 키 허용). '@전체' 는 전원.
+   순수 함수라 AI 호출 없이 검증할 수 있다(tools/e2e_dot7.py).
+   ═══════════════════════════════════════════════════════════════ */
+export function parseMentions(text){
+  const raw = String(text || '').match(/@[0-9A-Za-z가-힣_]+/g) || [];
+  const names = [];
+  let all = false;
+  raw.forEach(tok => {
+    const body = tok.slice(1);
+    const lower = body.toLowerCase();
+    if (lower === '전체' || lower === '모두' || lower === 'all' || lower === 'everyone') { all = true; return; }
+    const hit = CHARS.find(c => c.name === body || c.key === lower || normPerson(body) === c.name);
+    if (hit && !names.includes(hit.name)) names.push(hit.name);
+  });
+  return { all, names, text: raw.join(' ') };
+}
+/* 지목된 비서 이름(들). '@전체'면 전원. */
+export function mentionTargets(text){
+  const m = parseMentions(text);
+  return m.all ? CHARS.map(c => c.name) : m.names;
+}
+/* 본문에서 '@토큰' 을 이름표 span 으로 감싼다(HTML 이스케이프 후). */
+export function highlightMentions(text){
+  return String(text == null ? '' : text)
+    .replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+    .replace(/@([0-9A-Za-z가-힣_]+)/g, (m0, body) => {
+      const lower = body.toLowerCase();
+      const c = CHARS.find(x => x.name === body || x.key === lower || normPerson(body) === x.name);
+      const isAll = ['전체', '모두', 'all', 'everyone'].includes(lower);
+      if (!c && !isAll) return m0;
+      const color = c ? c.primary : '#334155';
+      const who = c ? c.name : '전체';
+      return `<span class="ment" data-mention="${who}" style="--mc:${color}">@${body}</span>`;
+    });
+}
+function peopleList(v){
+  if (!v) return [];
+  if (Array.isArray(v)) return v.map(x => normPerson(typeof x === 'object' && x ? (x.name || x.who || x.by) : x)).filter(Boolean);
+  if (typeof v === 'string') return v.split(/[,，/\s]+/).map(normPerson).filter(Boolean);
+  if (typeof v === 'object') return Object.keys(v).filter(k => v[k] !== false && v[k] != null)
+    .map(k => normPerson(typeof v[k] === 'object' && v[k] ? (v[k].name || v[k].who || v[k].by || k) : k)).filter(Boolean);
+  return [];
+}
+function subTaskList(v){
+  if (!v) return [];
+  const one = (x, k) => {
+    if (x == null) return null;
+    if (typeof x === 'string') return { who: k ? normPerson(k) : '', title: x, progress: null, status: '' };
+    if (typeof x !== 'object') return null;
+    const p = x.progress != null ? x.progress : (x.percent != null ? x.percent : null);
+    return {
+      who: normPerson(x.who || x.by || x.owner || x.assignee || x.name || k || ''),
+      title: String(x.title || x.task || x.label || ''),
+      progress: normProgress(p),
+      status: String(x.status || '')
+    };
+  };
+  if (Array.isArray(v)) return v.map(x => one(x)).filter(x => x && (x.title || x.who));
+  if (typeof v === 'object') return Object.keys(v).map(k => one(v[k], k)).filter(x => x && (x.title || x.who));
+  return [];
+}
+export const nowMs = () => Date.now();
+export function msOf(v){
+  if (v === null || v === undefined || v === '') return 0;
+  if (typeof v === 'number') return v;
+  const n = Number(v);
+  if (isFinite(n) && String(v).trim() !== '') return n;
+  const p = Date.parse(String(v));
+  return isFinite(p) ? p : 0;
+}
+/* 진행률 계약: 0~100 과 0~1 을 모두 안전하게 0~100 으로 맞춘다 */
+export function normProgress(v){
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (!isFinite(n)) return null;
+  return n <= 1 ? Math.max(0, Math.min(100, Math.round(n * 100))) : Math.max(0, Math.min(100, Math.round(n)));
+}
+export function normStatus(s){
+  const v = String(s || '').trim().toLowerCase();
+  if (v === '완료' || v === 'done' || v === 'completed') return '완료';
+  if (v === '진행중' || v === 'doing' || v === 'in_progress' || v === '진행') return '진행중';
+  return '대기';
+}
+export function timeAgo(ms){
+  if (!ms) return '';
+  const d = Math.max(0, nowMs() - Number(ms)), m = Math.floor(d / 60000);
+  if (m < 1) return '방금';
+  if (m < 60) return m + '분 전';
+  const h = Math.floor(m / 60); if (h < 24) return h + '시간 전';
+  return Math.floor(h / 24) + '일 전';
+}
+export function hhmm(ms){
+  if (!ms) return '';
+  return new Date(Number(ms)).toLocaleTimeString('ko-KR', { hour:'2-digit', minute:'2-digit', hour12:false, timeZone:'Asia/Seoul' });
+}
+export function minsText(ms){
+  const m = Math.floor(Number(ms || 0) / 60000);
+  if (m < 60) return m + '분';
+  const h = Math.floor(m / 60);
+  return h + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '');
+}
+
+/* ══════════════════════════════════════════════════════════════
+   닷 업무 전달 — Issue #6(자동 업무 실행·인계·결과 회신) 연계
+   · 고유 업무 ID = dot:{repo}:{issue}#{comment} — 댓글 단위로 하나만 생긴다(중복 실행 방지).
+   · 자동 감지·자동 실행은 실증 전이다. 지금은 '수동 전달'이 기본값이며,
+     이 값은 화면·기록에 그대로 드러난다(연결됨 = 자동 실행 아님).
+   ══════════════════════════════════════════════════════════════ */
+export const DOT_DISPATCH = { auto: false, channel: '수동 전달(회의실 멘션 @닷 · @dot)', github: '미실증' };
+export function dotTaskId({ repo, issue, comment }){
+  const r = String(repo || '').trim().toLowerCase();
+  const i = String(issue == null ? '' : issue).trim();
+  const c = String(comment == null ? '' : comment).trim();
+  if (!i || !c) return '';
+  return 'dot:' + (r || 'repo') + ':' + i + '#' + c;
+}
+/* 같은 댓글로 두 번 배정되지 않게 — 목록에서 고유 ID 첫 건만 남긴다. */
+export function dotDedupe(list){
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach(x => {
+    if (!x) return;
+    const id = x.dotId || dotTaskId(x);
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push({ ...x, dotId: id });
+  });
+  return out;
+}
+
+/* ── 상태 그릇 ── */
+export const S = {
+  assistants:{}, tasks:{}, messages:{}, notes:{}, limits:{}, presence:{},
+  meta:{}, collab:null, handover:null, changelog:{}, handoffs:{}
+};
+export const store = {
+  mode: 'locked',          /* locked | live | demo */
+  connected: false,
+  authEmail: '',
+  me: localStorage.getItem('pickleOfficeMe') || '대표님',
+  lastAt: 0,
+  dataAt: 0,
+  demoNote: ''
+};
+export function setMe(v){ store.me = (v || '').trim() || '대표님'; localStorage.setItem('pickleOfficeMe', store.me); }
+
+const bus = {};
+export function on(evt, fn){ (bus[evt] ||= []).push(fn); return () => { bus[evt] = (bus[evt] || []).filter(f => f !== fn); }; }
+export function emit(evt, data){ (bus[evt] || []).forEach(f => { try{ f(data); }catch(e){ console.warn(e); } }); }
+
+/* ── Firebase ── */
+let db = null, useSDK = false, pollTimer = null, beatTimer = null, rootRef = null;
+
+export function firebaseReady(){ return !!(window.firebase && window.firebase.database); }
+
+export function initFirebase(){
+  if (db) return db;
+  if (!firebaseReady()) return null;
+  try{
+    if (!(window.firebase.apps && window.firebase.apps.length)) window.firebase.initializeApp(FIREBASE_CFG);
+    db = window.firebase.database();
+  }catch(e){ console.warn('firebase init', e); db = null; }
+  return db;
+}
+
+export function applyRoot(val){
+  const root = val || {};
+  ['assistants','tasks','messages','notes','limits','presence','meta','changelog','handoffs'].forEach(k => { S[k] = root[k] || {}; });
+  S.collab = root.collab || null;
+  S.handover = root.handover || null;
+  store.lastAt = nowMs();
+  store.dataAt = nowMs();
+  emit('data');
+  scheduleAutoToss();
+}
+
+export function startLive(){
+  store.mode = 'live';
+  const database = initFirebase();
+  if (database){
+    useSDK = true;
+    try{
+      rootRef = database.ref(ROOT);
+      rootRef.on('value', s => { store.connected = true; applyRoot(s.val()); }, err => { console.warn('db subscribe', err); startPolling(); });
+      database.ref('.info/connected').on('value', s => { store.connected = !!s.val(); emit('conn'); });
+      return true;
+    }catch(e){ console.warn(e); }
+  }
+  startPolling();
+  return false;
+}
+
+export function startPolling(){
+  if (pollTimer) return;
+  useSDK = false;
+  const tick = async () => {
+    try{
+      const tok = window.firebase && window.firebase.auth && window.firebase.auth().currentUser
+        ? await window.firebase.auth().currentUser.getIdToken() : '';
+      const r = await fetch(DB_URL + '/' + ROOT + '.json' + (tok ? '?auth=' + encodeURIComponent(tok) : ''), { cache:'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      applyRoot(await r.json());
+      store.connected = true;
+    }catch(e){ store.connected = false; }
+    emit('conn');
+  };
+  tick();
+  pollTimer = setInterval(tick, 10000);
+}
+
+export function stopLive(){
+  store.mode = 'locked';
+  if (rootRef){ try{ rootRef.off(); }catch(e){} rootRef = null; }
+  if (pollTimer){ clearInterval(pollTimer); pollTimer = null; }
+  if (beatTimer){ clearInterval(beatTimer); beatTimer = null; }
+  try{ if (db) db.ref('.info/connected').off(); }catch(e){}
+}
+
+export function dbRef(path){
+  const database = initFirebase();
+  return database ? database.ref(ROOT + '/' + path) : null;
+}
+/* ═══════════════════════════════════════════════════════════════
+   데모/미로그인 쓰기 가드 (v10e · QA P0)
+   — ?demo=1 또는 store.mode==='demo' 이면 실제 Firebase 로 절대 쓰지 않는다.
+     대신 브라우저 메모리(S)에만 반영해(로컬 에코) 데모 체험은 그대로 둔다:
+     보내기·답장·확인·업무 상태 변경이 데모 화면에서 정상 동작하고,
+     운영 office/messages 에는 한 건도 남지 않는다.
+   — 로그인 전(mode==='locked')도 원격 쓰기를 거부한다(운영 경로 보호).
+   ═══════════════════════════════════════════════════════════════ */
+function demoUrl(){
+  try{ return new URLSearchParams(location.search).get('demo') === '1'; }catch(e){ return false; }
+}
+export function demoMode(){ return store.mode === 'demo' || demoUrl(); }
+function demoNode(path, create){
+  const segs = String(path || '').split('/').filter(Boolean);
+  if (!segs.length) return null;
+  let node = S;
+  for (let i = 0; i < segs.length - 1; i++){
+    const k = segs[i];
+    if (!node[k] || typeof node[k] !== 'object'){ if (!create) return null; node[k] = {}; }
+    node = node[k];
+  }
+  return { node, key: segs[segs.length - 1] };
+}
+function demoTouch(path){
+  store.dataAt = nowMs();
+  emit('data');
+  emit('demoWrite', { path });
+}
+function demoSet(path, val){
+  const hit = demoNode(path, true); if (!hit) return;
+  hit.node[hit.key] = val;
+  demoTouch(path);
+}
+function demoPatch(path, val){
+  const hit = demoNode(path, true); if (!hit) return;
+  const cur = hit.node[hit.key];
+  hit.node[hit.key] = Object.assign({}, (cur && typeof cur === 'object') ? cur : {}, val || {});
+  demoTouch(path);
+}
+function demoDel(path){
+  const hit = demoNode(path, false); if (!hit) return;
+  delete hit.node[hit.key];
+  demoTouch(path);
+}
+
+/* 원격 쓰기는 로그인 후 'live' 상태에서만 */
+export async function write(path, val){
+  if (demoMode()){ demoSet(path, val); return; }
+  if (store.mode !== 'live') throw new Error('write blocked (' + store.mode + ')');
+  const r = dbRef(path);
+  if (r){ await r.set(val); return; }
+  const res = await fetch(DB_URL + '/' + ROOT + '/' + path + '.json', { method:'PUT', body: JSON.stringify(val) });
+  if (!res.ok) throw new Error('write ' + res.status);
+}
+export async function patch(path, val){
+  if (demoMode()){ demoPatch(path, val); return; }
+  if (store.mode !== 'live') throw new Error('patch blocked (' + store.mode + ')');
+  const r = dbRef(path);
+  if (r){ await r.update(val); return; }
+  const res = await fetch(DB_URL + '/' + ROOT + '/' + path + '.json', { method:'PATCH', body: JSON.stringify(val) });
+  if (!res.ok) throw new Error('patch ' + res.status);
+}
+export async function remove(path){
+  if (demoMode()){ demoDel(path); return; }
+  if (store.mode !== 'live') throw new Error('remove blocked (' + store.mode + ')');
+  const r = dbRef(path);
+  if (r){ await r.remove(); return; }
+  const res = await fetch(DB_URL + '/' + ROOT + '/' + path + '.json', { method:'DELETE' });
+  if (!res.ok) throw new Error('remove ' + res.status);
+}
+export const newId = () => '-' + nowMs().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/* ── 접속 표시(대표님 자리) ── */
+export function startPresence(){
+  const id = localStorage.getItem('picklePresenceId') || ('p' + Math.random().toString(36).slice(2, 10));
+  localStorage.setItem('picklePresenceId', id);
+  const beat = async () => {
+    try{ await write('presence/' + id, { name: store.me, room: '지휘실', at: nowMs() }); }catch(e){}
+  };
+  beat();
+  if (!beatTimer) beatTimer = setInterval(beat, 45000);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   업무 데이터 → 캐릭터 상태
+   실제 저장값만 사용. 없으면 null(미확인).
+   ═══════════════════════════════════════════════════════════════ */
+export function assistantOf(name){
+  return Object.values(S.assistants || {}).find(a => a && normPerson(a.name) === name) || null;
+}
+export function ownerOf(t){
+  const raw = String((t && (t.owner || t.assigneeName || t.assignee)) || '').trim();
+  return raw ? normPerson(raw) : '미지정';
+}
+export function taskObjs(){
+  return Object.entries(S.tasks || {}).map(([id, raw]) => {
+    const o = raw || {};
+    const status = normStatus(o.status);
+    return {
+      id, title: String(o.title || ''), detail: String(o.detail || o.note || ''),
+      status, rawStatus: String(o.status || ''), owner: ownerOf(o),
+      at: msOf(o.at || o.createdAt),
+      doneAt: msOf(o.completedAt || o.doneAt || o.finishedAt || (status === '완료' ? (o.at || o.updatedAt) : 0)),
+      updatedAt: msOf(o.updatedAt || o.movedAt || o.at),
+      progress: normProgress(o.progress != null ? o.progress : o.percent),
+      supporters: peopleList(o.supporters || o.support || o.helpers),
+      subTasks: subTaskList(o.subTasks || o.subtasks || o.sub_tasks),
+      collabMode: String(o.collabMode || o.collab_mode || ''),
+      link: String(o.issueUrl || o.url || o.link || ''), msgId: String(o.msgId || ''),
+      handoff: (o.handoff && typeof o.handoff === 'object') ? o.handoff : null,
+      raw: o
+    };
+  }).filter(t => t.title);
+}
+export function limitOf(name){
+  return Object.values(S.limits || {}).find(x => x && normPerson(x.name) === name) || null;
+}
+export function handoverInfo(){
+  const H = S.handover || {};
+  return { active: !!H.active, from: normPerson(H.from || '포포') || '포포', to: normPerson(H.to || '페페') || '페페',
+    reason: String(H.reason || ''), since: msOf(H.startedAt), count: Array.isArray(H.tasks) ? H.tasks.length : null };
+}
+export function collabInfo(){
+  const c = S.collab || {};
+  const active = !!c.active && (!!c.host || (Array.isArray(c.participants) && c.participants.length > 0));
+  return { active, host: normPerson(c.host || ''), participants: peopleList(c.participants), topic: String(c.topic || ''), since: msOf(c.startedAt) };
+}
+export function tokenOf(name){
+  const l = limitOf(name);
+  const p = l && l.percent != null && l.percent !== '' ? Number(l.percent) : NaN;
+  const exhausted = !!(l && (l.exhausted === true || (isFinite(p) && p >= 100)));
+  const hand = handoverInfo();
+  if (hand.active && hand.from === name) return { known: isFinite(p), pct: isFinite(p) ? Math.round(p) : null, exhausted: true, note: hand.to + ' 대행 중' + (hand.reason ? ' · ' + hand.reason : '') };
+  return { known: isFinite(p), pct: isFinite(p) ? Math.max(0, Math.min(100, Math.round(p))) : null, exhausted, note: '' };
+}
+const DONE_CELEBRATE_MS = 75000;   /* 완료 기록이 이 안이면 결승선 세리머니 */
+
+export function deriveCharacters(){
+  const now = nowMs();
+  const hand = handoverInfo();
+  const collab = collabInfo();
+  const tasks = taskObjs();
+  return CHARS.map(c => {
+    const a = assistantOf(c.name) || {};
+    const mine = tasks.filter(t => t.owner === c.name && t.status !== '완료');
+    const doing = mine.filter(t => t.status === '진행중').sort((x, y) => (y.at || 0) - (x.at || 0));
+    const waiting = mine.filter(t => t.status === '대기').sort((x, y) => (y.at || 0) - (x.at || 0));
+    const doneRecent = tasks.filter(t => t.owner === c.name && t.status === '완료' && (now - t.doneAt) >= 0 && (now - t.doneAt) < DONE_CELEBRATE_MS)
+      .sort((x, y) => y.doneAt - x.doneAt)[0] || null;
+    const task = doing[0] || waiting[0] || doneRecent || null;
+    const sub = task ? (task.subTasks.find(s => s.who === c.name && s.progress != null) || null) : null;
+    let progress = task ? (task.progress != null ? task.progress : (sub ? sub.progress : null)) : null;
+    if (task && task.status === '완료') progress = 100;
+    const token = tokenOf(c.name);
+    const inCollab = collab.active && collab.participants.includes(c.name);
+
+    let status = 'wait', label = '출발 대기';
+    if (token.exhausted || (hand.active && hand.from === c.name)){
+      status = 'exhausted'; label = '토큰 소진';
+    } else if (inCollab){
+      status = 'collab'; label = '협업 중';
+    } else if (doneRecent){
+      status = 'done'; label = '업무 완료';
+    } else if (doing.length && progress != null){
+      status = 'work'; label = '업무 진행';
+    } else if (doing.length){
+      /* 진행률 기록이 없으면 좌표를 임의로 만들지 않는다 → 마구간 대기 */
+      status = 'wait'; label = '진행률 미확인';
+    } else if (waiting.length){
+      status = 'wait'; label = '출발 준비';
+    } else if (!a.name){
+      status = 'wait'; label = '대기';
+    } else if (/휴식|rest/i.test(String(a.status || '') + ' ' + String(a.room || ''))){
+      status = 'rest'; label = '휴식';
+    }
+    if (hand.active && hand.to === c.name && !token.exhausted){ label = '업무 대행'; }
+
+    return {
+      ...c,
+      status, label,
+      progress,
+      progressKnown: progress != null,
+      progressText: progress == null ? '미확인' : progress + '%',
+      task: task ? {
+        id: task.id, title: dispText(task.title), detail: dispText(task.detail), status: task.status,
+        at: task.at, doneAt: task.doneAt, link: task.link,
+        subTasks: task.subTasks.map(s => ({ ...s, title: dispText(s.title) })),
+        mySub: sub ? { ...sub, title: dispText(sub.title) } : null
+      } : null,
+      token,
+      tokenText: token.known ? token.pct + '%' : '미확인',
+      doing: doing.length, waiting: waiting.length,
+      room: String(a.room || ''),
+      updatedAt: msOf(a.updatedAt) || (task ? (task.updatedAt || task.at) : 0),
+      collabTopic: inCollab ? dispText(collab.topic) : '',
+      handover: hand
+    };
+  });
+}
+
+export function messagesView(){
+  return Object.entries(S.messages || {}).map(([id, m]) => ({ id, ...(m || {}) }))
+    .filter(m => m && (m.text || (m.attachments && m.attachments.length)))
+    .map(m => ({ ...m, byName: normName(m.by || m.from), text: dispText(m.text || '') }))
+    .sort((a, b) => (a.at || 0) - (b.at || 0));
+}
+export function taskView(){
+  const order = { '진행중':0, '대기':1, '완료':2 };
+  return taskObjs().map(t => ({ ...t, title: dispText(t.title), detail: dispText(t.detail) }))
+    .sort((a, b) => (order[a.status] - order[b.status]) || (b.at - a.at));
+}
+export function nonRespOf(t){
+  if (!t || t.status === '완료') return null;
+  if (!/queued|pending|미응답|대기\s*중/i.test(t.rawStatus)) return null;
+  const age = nowMs() - (t.at || 0);
+  return age >= 300000 ? age : null;
+}
+export function confirmReason(t){
+  if (!t || t.status === '완료') return '';
+  const nr = nonRespOf(t);
+  if (nr) return '미응답 ' + minsText(nr);
+  const hay = t.rawStatus + ' ' + t.title + ' ' + t.detail;
+  if (/오류|실패|에러|error|failed/i.test(hay)) return '오류·재시도';
+  if (/권한|접근\s*불가|permission|로그인\s*필요/i.test(hay)) return '권한 문제';
+  if (/승인/.test(t.title)) return '대표 승인 대기';
+  return '';
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   회의실(지시) 쓰기 — 기존 오피스와 같은 경로·형태를 그대로 쓴다.
+   ═══════════════════════════════════════════════════════════════ */
+const SYS_NAME = '시스템';
+export function isMineMsg(m){ return normName(m && m.by) === normName(store.me); }
+export function msgConfirmed(m){ if (!m) return true; if (isMineMsg(m)) return true; return m.confirmed === true || m.confirmed === 'true'; }
+
+export async function sendMessage(text, attachments){
+  const msg = { by: store.me, from: store.me, text: String(text || ''), at: nowMs(), room: '회의실' };
+  if (attachments && attachments.length) msg.attachments = attachments;
+  await write('messages/' + newId(), msg);
+}
+export async function editMessage(id, text, before){
+  await patch('messages/' + id, { text, editedAt: nowMs() });
+  await leaveMsgNotice('edit', { id, text }, before);
+}
+export async function deleteMessage(id, before){
+  await remove('messages/' + id);
+  await leaveMsgNotice('del', { id, text: '' }, before);
+}
+async function leaveMsgNotice(kind, m, before){
+  const now = nowMs();
+  const head = kind === 'edit' ? '[지시 수정됨]' : '[지시 삭제됨]';
+  const text = head + ' · 대표님이 보낸 지시가 ' + (kind === 'edit' ? '수정' : '삭제') + '되었어요.' +
+    (kind === 'edit' ? '\n· 이전: ' + String(before || '').slice(0, 120) + '\n· 이후: ' + String(m.text || '').slice(0, 120)
+                     : '\n· 삭제된 지시: ' + String(before || '').slice(0, 140)) +
+    '\n· ' + hhmm(now) + ' 기준';
+  await write('messages/' + newId(), { by: SYS_NAME, from: SYS_NAME, text, at: now, room: '회의실', system: true, kind: head, refId: m.id });
+  await write('changelog/' + newId(), { kind: head, refId: m.id, by: store.me, at: now,
+    before: String(before || '').slice(0, 400), after: kind === 'edit' ? String(m.text || '').slice(0, 400) : '' });
+}
+export async function toggleConfirmed(id){
+  const m = (S.messages || {})[id];
+  const next = !(m && (m.confirmed === true || m.confirmed === 'true'));
+  await patch('messages/' + id, { confirmed: next, confirmedAt: next ? nowMs() : null, confirmedBy: next ? store.me : null });
+}
+export async function cycleTask(id){
+  const raw = (S.tasks || {})[id]; if (!raw) return;
+  const cur = normStatus(raw.status);
+  const next = cur === '대기' ? '진행중' : cur === '진행중' ? '완료' : '대기';
+  const body = { status: next, movedAt: nowMs() };
+  if (next === '완료') body.completedAt = nowMs();
+  await patch('tasks/' + id, body);
+}
+export async function deleteTask(id){ await remove('tasks/' + id); }
+
+/* ═══════════════════════════════════════════════════════════════
+   데모 데이터 (?demo=1) — 실제 DB와 같은 모양. 화면 확인·검증용.
+   실제 업무 데이터로 오해하지 않도록 화면에 '데모 데이터'를 표시한다.
+   ═══════════════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════════
+   업무 토스(인계) — 토큰 소진 비서 → 대기 비서
+   실제 /office 데이터에 기록한다: tasks/{id} 담당 변경 + handoffs/{id} + 회의실 시스템 알림.
+   ※ 토큰 정보가 없으면(미확인) 자동 토스하지 않는다. 실제 소진 기록이 있을 때만.
+   ═══════════════════════════════════════════════════════════════ */
+export function handoffsList(){
+  const out = Object.entries(S.handoffs || {}).map(([id, h]) => ({ id, src: 'handoffs', ...(h || {}) }));
+  /* tasks/{id}/handoff 형태도 같은 목록으로 합친다 (데이터 계약) */
+  Object.entries(S.tasks || {}).forEach(([tid, t]) => {
+    const h = t && t.handoff;
+    if (!h || typeof h !== 'object' || !(h.from || h.to)) return;
+    const id = String(h.id || ('task:' + tid + ':' + (msOf(h.at) || msOf(t.updatedAt) || 0)));
+    if (out.some(x => x.id === id)) return;
+    out.push({ src: 'task', taskId: tid, ...h, id });
+  });
+  return out
+    .filter(h => h && h.from && h.to)
+    .map(h => ({ ...h, progress: normProgress(h.progress), title: dispText(h.title || ''), reason: dispText(h.reason || '') }))
+    .sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+export function recentHandoff(ms = 90000){
+  const now = nowMs();
+  return handoffsList().find(h => now - (h.at || 0) < ms) || null;
+}
+export function handoffFor(name, ms = 90000){
+  return handoffsList().find(h => (h.to === name || h.from === name) && nowMs() - (h.at || 0) < ms) || null;
+}
+
+/* 대기 중인 비서 고르기: 진행 중 업무가 없고, 토큰 소진이 아닌 사람 (번호 순) */
+export function pickReceiver(fromName){
+  const chars = deriveCharacters();
+  const idle = chars.filter(c => c.name !== fromName && c.status !== 'exhausted' && c.doing === 0);
+  const pool = idle.length ? idle : chars.filter(c => c.name !== fromName && c.status !== 'exhausted');
+  return pool[0] || null;
+}
+
+/* 토스 실행 후보: 실제 소진 기록 + 진행 중 업무 + 받을 사람이 있을 때 */
+export function tossCandidate(){
+  const chars = deriveCharacters();
+  for (const c of chars){
+    if (c.status !== 'exhausted' || !c.token.exhausted) continue;
+    const t = taskObjs().find(x => x.owner === c.name && x.status === '진행중');
+    if (!t) continue;
+    if (handoffsList().some(h => h.taskId === t.id && h.from === c.name)) continue;
+    if (t.raw && t.raw.handedFrom === c.name) continue;
+    const to = pickReceiver(c.name);
+    if (!to) continue;
+    return { from: c.name, to: to.name, task: t };
+  }
+  return null;
+}
+
+export async function tossTask({ from, to, taskId, title, progress, reason, persist = true }){
+  const now = nowMs();
+  const hid = 'h' + now.toString(36) + Math.random().toString(36).slice(2, 5);
+  const p = normProgress(progress);
+  const rec = { id: hid, from, to, taskId, title: title || '', progress: p, reason: reason || '토큰 소진', at: now, by: store.me };
+  S.handoffs = S.handoffs || {};
+  S.handoffs[hid] = rec;
+  if (S.tasks && S.tasks[taskId]){
+    const t = S.tasks[taskId];
+    S.tasks[taskId] = { ...t, owner: to, assigneeName: to, handedFrom: from, handoffAt: now, handoffReason: rec.reason, updatedAt: now,
+      handoff: { id: hid, from, to, progress: p, at: now } };
+  }
+  emit('data');
+  emit('toss', rec);
+  if (!persist) return rec;
+  try{
+    await patch('tasks/' + taskId, { owner: to, assigneeName: to, handedFrom: from, handoffAt: now, handoffReason: rec.reason, updatedAt: now,
+      handoff: { id: hid, from, to, progress: p, at: now } });
+    await write('handoffs/' + hid, rec);
+    await write('messages/' + newId(), {
+      by: SYS_NAME, from: SYS_NAME, system: true, room: '회의실', at: now, kind: '[업무 토스]',
+      text: '[업무 토스] ' + from + ' → ' + to + ' · 「' + String(title || '').slice(0, 80) + '」' +
+        ' (진행률 ' + (p == null ? '미확인' : p + '%') + ')' +
+        '\n· 사유: ' + rec.reason + ' · ' + hhmm(now) + ' 기준'
+    });
+  }catch(e){ console.warn('toss persist', e); }
+  return rec;
+}
+
+/* ── 자동 토스 안전장치 ──
+   실DB 를 자동으로 고치는 동작이므로 운영 호스트 또는 ?autotoss=1 일 때만 켠다.
+   프리뷰(*.web.app 중 운영 호스트가 아닌 별칭, -- 포함 호스트)와 로컬은 기본 OFF.
+   수동 '업무 토스' 버튼은 이 설정과 무관하게 동작한다. */
+export const PROD_HOST = 'yeeun-pickle-office.web.app';
+export function autoTossAllowed(){
+  let qs = null;
+  try{ qs = new URLSearchParams(location.search); }catch(e){ return false; }
+  const flag = qs.get('autotoss');
+  if (flag === '1' || flag === 'true') return true;
+  if (flag === '0' || flag === 'false') return false;
+  let host = '';
+  try{ host = String(location.hostname || ''); }catch(e){}
+  if (host === PROD_HOST) return true;
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0') return false;
+  if (host.includes('--')) return false;                 /* Firebase 프리뷰 채널 */
+  if (/\.web\.app$/i.test(host)) return false;           /* 운영 호스트가 아닌 프리뷰 */
+  return false;
+}
+
+/* 페이지가 데이터를 받을 때 한 번만: 실제 소진이면 자동 토스 */
+let tossTimer = null;
+export function scheduleAutoToss(){
+  if (store.mode !== 'live') return;
+  if (!autoTossAllowed()) return;
+  clearTimeout(tossTimer);
+  tossTimer = setTimeout(() => {
+    const cand = tossCandidate();
+    if (!cand) return;
+    const key = 'toss:' + cand.task.id + ':' + cand.from;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    tossTask({ from: cand.from, to: cand.to, taskId: cand.task.id, title: cand.task.title, progress: cand.task.progress, reason: '토큰 소진' });
+  }, 900);
+}
+
+export function loadDemo(){
+  const t = nowMs();
+  const mk = (name, title, status, progress, ageMin, extra = {}) => ({
+    title, owner: name, status, progress, at: t - ageMin * 60000,
+    createdAt: new Date(t - ageMin * 60000).toISOString(), updatedAt: t - ageMin * 60000, ...extra
+  });
+  const tasks = {
+    'demo-1': mk('포포', 'PICKLE RACE PARK 3D 개편 총괄 · 배포 준비', '진행중', 78, 42,
+      { detail:'3D 공간·캐릭터·테스트 결과를 취합해 배포 순서를 정리합니다.', subTasks:[{who:'포포',title:'개편 총괄',progress:78,status:'진행중'},{who:'페페',title:'작동 검수',progress:40,status:'진행중'}] }),
+    'demo-2': mk('슈슈', '12월 쇼츠 3편 대본 · 편집', '진행중', 52, 26,
+      { detail:'오사카 여행 소재 쇼츠 대본 3편을 쓰고 컷을 나눕니다.', subTasks:[{who:'슈슈',title:'대본 3편',progress:52,status:'진행중'}] }),
+    'demo-3': mk('슈디', '경마공원 트랙·캐릭터 3D 구현', '진행중', 66, 18,
+      { detail:'Three.js로 트랙·마구간·운영본부·클럽하우스를 만들고 비서 7인의 경주마를 세웁니다.', subTasks:[{who:'슈디',title:'3D 구현',progress:66,status:'진행중'}] }),
+    'demo-4': mk('피티', '키워드 순위 분석 · 원고 2편', '진행중', 34, 12,
+      { detail:'키워드챌린지 순위를 재고 원고 2편을 작성합니다.' }),
+    'demo-5': mk('페페', '금일 블로그 발행 확인 · 순위 기록', '완료', 100, 8,
+      { completedAt: t - 8000, completedBy:'페페', detail:'발행 2건 확인, 순위 기록 완료.' }),
+    'demo-6': mk('코코볼', '오사카 귀국편 체크인 · 정산', '대기', null, 6,
+      { detail:'귀국편 체크인과 카드 정산 내역을 확인합니다.' }),
+    'demo-7': mk('닷', '신규 자영업 수익사업 조사 · 교차검증', '진행중', 41, 32,
+      { detail:'플랫폼 실제 수요·수익 사례·공식 정책 원문을 수집하고, 피티 조사분과 독립 교차검증합니다.',
+        subTasks:[{who:'닷',title:'공식 원문 수집',progress:41,status:'진행중'},{who:'피티',title:'시장조사',progress:34,status:'진행중'}] })
+  };
+  const assistants = {};
+  CHARS.forEach((c, i) => { assistants[c.key] = { name:c.name, role:c.role, duties:c.duties, owner:'대표님', status: i === 5 ? '휴식 중' : '업무 중', room: i === 5 ? '마구간' : '경마장' }; });
+  assistants.popo.status = '업무 중';
+  const limits = { pepe: { name:'페페', percent: 42 }, cocoball: { name:'코코볼', percent: null } };   /* 포포는 소진 기록이 없어 '미확인' */
+  const messages = {
+    'demo-m1': { by:'대표님', text:'@전체 PICKLE RACE PARK 개편 작업 즉시 진행. 실제 업무 데이터로 말이 움직이게 해줘.', at: t - 3600000, room:'회의실' },
+    'demo-m2': { by:'포포', text:'접수했습니다. 슈디 3D 개발, 페페 검수로 진행하겠습니다.', at: t - 3500000, room:'회의실', confirmed:true },
+    'demo-m3': { by:'슈디', text:'트랙·마구간·운영본부·클럽하우스 배치 끝냈고, 이제 말 7마리 움직임 붙입니다.', at: t - 600000, room:'회의실' },
+    'demo-m4': { by:'대표님', text:'@닷 신규 자영업 수익사업 조사 우선으로 진행하고, @피티 조사분과 교차검증해줘. 기존 예약 조사와 중복 금지.', at: t - 420000, room:'회의실' },
+    'demo-m5': { by:'닷', text:'접수했습니다. 공식 정책 원문·수수료·정산 조건부터 축적하고, 피티 자료는 독립 교차검증으로 확인하겠습니다.', at: t - 380000, room:'회의실' }
+  };
+  applyRoot({ tasks, assistants, limits, messages,
+    collab: { active:true, host:'포포', participants:['포포','페페'], topic:'3D 공원 검수 일정', startedAt: t - 900000 },
+    presence: { demo1: { name:'대표님', room:'지휘실', at: t } } });
+  store.mode = 'demo';
+  store.connected = true;
+  store.demoNote = '데모 데이터';
+  emit('mode');
+  emit('data');
+}
