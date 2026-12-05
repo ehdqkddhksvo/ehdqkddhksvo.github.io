@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>PICKLE OFFICE live verify harness</title>
+<style>
+  html,body{margin:0;padding:0;background:#101418;color:#8fe38f;font:12px/1.45 monospace;}
+  #wrap{position:relative;}
+  iframe{border:0;display:block;background:#000;}
+  #rep{position:absolute;left:0;top:0;width:520px;max-height:900px;overflow:auto;padding:10px;
+       background:rgba(0,0,0,.86);border:1px solid #2c6e2c;white-space:pre-wrap;display:none}
+</style></head>
+<body>
+<div id="wrap"><iframe id="f"></iframe><pre id="rep"></pre></div>
+<script>
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') || 1440), H = +(q.get('h') || 900);
+const f = document.getElementById('f');
+const rep = document.getElementById('rep');
+f.width = W; f.height = H;
+
+const HOOK = `<script>
+window.__errs = [];
+window.__net = [];
+window.addEventListener('error', function(e){
+  var t = e.target;
+  if (t && t !== window && (t.src || t.href)) { window.__net.push('resource-error ' + (t.src || t.href)); return; }
+  window.__errs.push('error: ' + (e.message || '') + ' @' + (e.filename || '') + ':' + (e.lineno || 0));
+}, true);
+window.addEventListener('unhandledrejection', function(e){
+  var r = e.reason; window.__errs.push('unhandledrejection: ' + ((r && (r.stack || r.message)) || String(r)));
+});
+(function(){ var ce = console.error; console.error = function(){ try{ window.__errs.push('console.error: ' + Array.prototype.map.call(arguments, String).join(' ')); }catch(_){} ce.apply(console, arguments); }; })();
+(function(){ var oe = window.onerror; })();
+(function(){ var of = window.fetch; window.fetch = function(u, o){ return of.apply(this, arguments).then(function(r){ if (r && r.status >= 400) window.__net.push('fetch ' + r.status + ' ' + String(u)); return r; }, function(e){ window.__net.push('fetch-fail ' + String(u)); throw e; }); }; })();
+(function(){ var X = XMLHttpRequest.prototype.open, S = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function(m, u){ this.__u = u; return X.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function(){ var x = this; x.addEventListener('loadend', function(){ if (x.status >= 400) window.__net.push('xhr ' + x.status + ' ' + String(x.__u)); }); return S.apply(this, arguments); };
+})();
+// srcdoc iframe: give the site the demo flag it reads from location.search
+(function(){ var O = window.URLSearchParams;
+  window.URLSearchParams = class extends O { constructor(s){ super((s === '' || s == null) ? 'demo=1' : s); } };
+})();
+<\/script>`;
+
+fetch('index.html', {cache:'no-store'})
+  .then(r => r.text())
+  .then(txt => {
+    const html = txt.replace(/<head>/i, '<head>' + HOOK);
+    f.srcdoc = html;
+    setTimeout(report, 9000);
+  })
+  .catch(e => { rep.style.display='block'; rep.textContent = 'FETCH FAIL ' + e.message; });
+
+function report(){
+  let out = {};
+  try{
+    const w = f.contentWindow, d = f.contentDocument;
+    out.url = 'srcdoc';
+    out.title = d.title;
+    out.canvas = (function(){ const c = d.getElementById('park');
+      if (!c) return 'no-canvas';
+      const g = c.getContext('webgl2') || c.getContext('webgl');
+      let px = 'n/a';
+      try{ const gl = g; const a = new Uint8Array(4); gl.readPixels(Math.floor(c.width/2), Math.floor(c.height/2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, a); px = Array.from(a).join(','); }catch(e){ px = 'readfail'; }
+      return {w:c.width, h:c.height, webgl: !!g, centerPixel: px};
+    })();
+    out.demoBadge = (function(){ const b = d.getElementById('demoBadge'); return b ? (b.hidden ? 'hidden' : 'shown') : 'none'; })();
+    out.facilityLabels = Array.from(d.querySelectorAll('#flabels button')).map(b => b.textContent.trim()).slice(0,8);
+    out.errs = w.__errs || [];
+    out.net = w.__net || [];
+  }catch(e){ out.error = e.message; }
+  rep.style.display = 'block';
+  rep.textContent = 'REPORT\n' + JSON.stringify(out, null, 1);
+  window.__report = out;
+}
+</script>
+</body></html>
