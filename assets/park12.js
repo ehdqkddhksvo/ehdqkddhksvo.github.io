@@ -4,14 +4,15 @@
    — 비서 8인(v14: 닷·궁디 포함)도 명단(D.CHARS)에서 그대로 들어온다.
    로그인 게이트·데모 모드·실시간 데이터 계약은 v11 그대로 유지한다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=16';
-import { HybridScene } from './park-hybrid.js?v=16';
-import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=16';
-import { ParkUI } from './park-ui.js?v=16';
+import * as D from './park-data.js?v=17';
+import { HybridScene } from './park-hybrid.js?v=17';
+import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=17';
+import { ParkUI } from './park-ui.js?v=17';
+import { BlogPrepView } from './blog-prep-view.js?v=17';
 import { laneOffsets, courseLaneOffsets, STABLE_STALLS, stableOnFor, COURSE_TUNE, COURSE_FORMATION,
-  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=16';
+  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=17';
 
-const APP_VER = '16';
+const APP_VER = '17';
 const qs = new URLSearchParams(location.search);
 const DEMO = qs.get('demo') === '1';
 const TOD = qs.get('tod') || 'auto';
@@ -117,6 +118,22 @@ $('ivstage').addEventListener('click', e => {
   if (b) openStableChar(b);
 });
 
+/* Issue #5 — 블로그 발행 준비 화면. 드로어를 다시 열 때마다 새로 만들지 않고
+   마지막 화면을 그대로 쓰되, 데이터는 열 때 한 번씩 다시 읽는다(시트 갱신 반영). */
+let blogPrep = null, blogPrepHost = null;
+function ensureBlogPrep(host){
+  if (!blogPrep || blogPrepHost !== host){
+    if (blogPrep) blogPrep.destroy();
+    blogPrep = new BlogPrepView({ host, toast: msg => ui.toast(msg) });
+    blogPrepHost = host;
+    if (window.__park) window.__park.blogPrep = blogPrep;
+    blogPrep.load();
+  } else {
+    blogPrep.load();
+  }
+  return blogPrep;
+}
+
 /* 관리센터·기록실은 v11 과 동일한 드로어 미리보기를 유지한다 */
 const EXTRA = {
   manage: { kicker: 'MANAGEMENT CENTER', title: '관리센터' },
@@ -146,9 +163,32 @@ function openExtra(key){
   $('dTitle').textContent = EXTRA[key].title;
   const body = $('dBody');
   if (key === 'manage'){
-    body.innerHTML = `<p class="p-desc">매장·인사·콘텐츠·자산·생활·목표 6개 영역을 한눈에 보는 미리보기입니다.</p>
-      <div class="xgrid">${MANAGE_MENUS.map(m => `<div class="xcard"><b>${m.t}</b><span>${m.v}</span><i>${m.s}</i></div>`).join('')}</div>
-      <p class="p-note">가상 데이터 미리보기입니다. 실제 기록과 연결되기 전까지는 수치가 변하지 않습니다.</p>`;
+    /* Issue #5 — 관리센터 블로그 영역에 '발행 준비' 탭을 붙인다(기존 6영역 미리보기는 그대로). */
+    body.innerHTML = `<div class="bp-tabs" role="tablist" aria-label="관리센터 화면">
+        <button type="button" class="bp-tab on" role="tab" aria-selected="true" data-bp-tab="overview">영역 미리보기</button>
+        <button type="button" class="bp-tab" role="tab" aria-selected="false" data-bp-tab="blog">블로그 발행 준비</button>
+      </div>
+      <div class="bp-pane" id="bpPane" role="tabpanel" aria-label="블로그 발행 준비" hidden></div>
+      <div id="bpOverview">
+        <p class="p-desc">매장·인사·콘텐츠·자산·생활·목표 6개 영역을 한눈에 보는 미리보기입니다.</p>
+        <div class="xgrid">${MANAGE_MENUS.map(m => `<div class="xcard"${m.t === '콘텐츠' ? ' data-bp-goto="blog" role="button" tabindex="0" style="cursor:pointer"' : ''}><b>${m.t}</b><span>${m.v}</span><i>${m.s}${m.t === '콘텐츠' ? ' · 발행 준비 열기 →' : ''}</i></div>`).join('')}</div>
+        <p class="p-note">가상 데이터 미리보기입니다. 실제 기록과 연결되기 전까지는 수치가 변하지 않습니다. ‘콘텐츠’ 카드를 누르면 발행 준비 화면이 열립니다.</p>
+      </div>`;
+    const pane = body.querySelector('#bpPane');
+    const overview = body.querySelector('#bpOverview');
+    const tabs = [...body.querySelectorAll('[data-bp-tab]')];
+    const showTab = name => {
+      tabs.forEach(t => { const on = t.dataset.bpTab === name; t.classList.toggle('on', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); });
+      overview.hidden = name !== 'overview';
+      pane.hidden = name !== 'blog';
+      if (name === 'blog') ensureBlogPrep(pane);
+    };
+    tabs.forEach(t => t.addEventListener('click', () => showTab(t.dataset.bpTab)));
+    const goto = body.querySelector('[data-bp-goto="blog"]');
+    if (goto){
+      goto.addEventListener('click', () => showTab('blog'));
+      goto.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); showTab('blog'); } });
+    }
   } else {
     body.innerHTML = `<p class="p-desc">지시·업무·회의·인계 기록을 한곳에서 찾는 통합 검색 미리보기입니다.</p>
       <input class="xsearch" type="search" placeholder="기록 검색 (예: 쇼츠, 인계)" aria-label="기록 검색">

@@ -14,9 +14,9 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=16';
-import { portraitFile } from './park12-horse.js?v=16';
-import * as CL from './collab.js?v=16';
+import * as D from './park-data.js?v=17';
+import { portraitFile } from './park12-horse.js?v=17';
+import * as CL from './collab.js?v=17';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
