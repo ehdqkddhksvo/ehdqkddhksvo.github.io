@@ -8,11 +8,11 @@
      말의 위치·크기·방향은 플레이트에서 측정한 트랙 경로(TRACK_PATH)를 따른다.
    ───────────────────────────────────────────────────────────── */
 import * as THREE from 'three';
-import { computeEnvironment } from './park-sky.js?v=18';
+import { computeEnvironment } from './park-sky.js?v=19';
 import { HorseSprite, RES as SPRITE_RES, shadowImage, HORSE_H_M, sheetInfo,
   headingAngle2D, spriteWidth, frameCount as horseFrameCount, portraitFile,
   pickHorseAngle, prefetchHorseAngle, clearPrefetch, markFirstPaint
-} from './park12-horse.js?v=18';
+} from './park12-horse.js?v=19';
 import {
   STAGE, TRACK_PATH, HORSE_IDENTITY, HORSE_FALLBACK, LANES, LABEL_ANCHORS, laneOffsets,
   VIEWS, VIEW_FOCUS, HORSE_SCALE_K, LAP_SECONDS, SHADOW_LEN, COURSE_PATH,
@@ -21,7 +21,7 @@ import {
   COURSE_PPM_MIN, COURSE_RAIL_EDGE, courseTune,
   courseFormation, courseRows, courseFrontLanes, courseBackLanes, courseSlotOrder, CAM_V,
   COURSE_FENCE_BANDS
-} from './park12-data.js?v=18';
+} from './park12-data.js?v=19';
 
 const DEG = Math.PI / 180;
 const STATUS_CLASS = { '업무 진행':'work', '협업 중':'collab', '휴식':'rest', '출발 대기':'wait', '출발 준비':'wait', '토큰 소진':'off', '업무 완료':'done', '대기':'wait', '업무 대행':'dep', '진행률 미확인':'wait' };
@@ -1786,6 +1786,8 @@ export class HybridScene {
     this._started = true;
     this.applyTransform(true);
     this.updateLabelPositions();
+    /* v19 — 첫 L0 페인트에서도 히트박스 레이어는 꺼 둔다(CSS 기본값도 0). */
+    if (this.view === 'main') this.hideHits();
     this.updateHits();
     if (this.view !== 'main') this.resume();
   }

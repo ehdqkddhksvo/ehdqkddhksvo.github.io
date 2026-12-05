@@ -127,6 +127,18 @@ async function loadSecure(){
   }catch(e){ console.warn('secure rest', e && e.message); }
 }
 
+/* v19 — 블로그 발행 준비 화면의 연동 주소를 **로그인한 사람에게만** 내려 주는 노드에서 읽는다.
+   (/secure 는 RTDB 규칙상 auth != null 전용.) 비로그인·401·오프라인이면 빈 문자열을 돌려주고
+   호출부(blog-prep-view.js)는 '연동 대기'로 안전하게 폴백한다. 주소는 저장소에 두지 않는다. */
+window.pickleEndpointFromSecure = async () => {
+  try {
+    const r = await fetch(DB_URL + '/' + SECURE_ROOT + '/blogPrepConfig.json' + await authQs(), { cache: 'no-store' });
+    if (!r.ok) return '';
+    const j = await r.json() || {};
+    return String(j.endpoint || '').trim();
+  } catch (e) { return ''; }
+};
+
 function startPolling(){
   if (pollTimer) return;
   useSDK = false;
@@ -2170,7 +2182,7 @@ function stopOffice(){
      (단, 입력창에 작성 중인 내용이 있으면 건드리지 않고 기다렸다가 창을 떠날 때/입력이 끝났을 때)
    · 데이터 자동 갱신 : 실시간 소켓이 끊긴 채로 남으면 REST 폴링으로 되살리고,
      탭으로 돌아오거나(visibilitychange) 네트워크가 복구되면 즉시 다시 읽는다 */
-const APP_VER = '18';
+const APP_VER = '19';
 function typingNow(){
   const el = document.activeElement;
   if (!el) return false;

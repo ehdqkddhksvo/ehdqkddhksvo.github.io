@@ -12,7 +12,7 @@
 import {
   buildPrepList, copyPayload, fetchSheetPayload, demoPayload, imageFileName, zipNameFor,
   extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION
-} from './blog-prep.js?v=18';
+} from './blog-prep.js?v=19';
 
 const LS_ENDPOINT = 'pickleBlogPrepEndpoint';
 const CFG_URL = 'blog-prep.config.json';
@@ -60,6 +60,13 @@ export class BlogPrepView {
     }
     const saved = (() => { try { return localStorage.getItem(LS_ENDPOINT) || ''; } catch (e) { return ''; } })();
     let endpoint = saved;
+    /* v19 — 저장소의 공개 설정 파일보다 먼저, 로그인 전용 노드(/secure/blogPrepConfig)의
+       주소를 시도한다. 로그인 상태면 대표님이 화면에서 따로 입력하지 않아도 자동 연동되고,
+       비로그인은 401 · 빈 값이므로 아래 config 조회 → '연동 대기'로 안전하게 폴백한다. */
+    if (!endpoint && typeof window !== 'undefined' && window.pickleEndpointFromSecure){
+      try { endpoint = String(await window.pickleEndpointFromSecure() || '').trim(); }
+      catch (e) { endpoint = ''; }
+    }
     if (!endpoint){
       try {
         const r = await fetch(CFG_URL, { cache: 'no-store' });
