@@ -330,7 +330,7 @@ let atIndexOk = null;
 let msgWanted = false, msgPollTimer = null;
 /* .indexOn:["at"] 이 배포된 뒤 true 로 바꾼다(한 줄). false 인 동안은 색인이 필요 없는 `$key` 창을 쓴다.
    색인 없이 orderBy("at") 를 쓰면 SDK 가 노드 전체를 내려받으므로, 자동으로 시도하지 않는다. */
-const AT_INDEX_ENABLED = false;
+const AT_INDEX_ENABLED = true;   /* 2026-12-05 포포: 라이브 RTDB 규칙 office/messages .indexOn:["at"] 배포 완료 -> orderBy("at") 질의 사용 */
 /* 색인 없는 환경의 폴백 창 — `$key` 순(푸시 키는 끝에 붙는다). 영수증·메모 같은
    비푸시 키가 섞여 있으면 시간순이 아니므로, 아래 shallow 폴링이 빠진 키를 보정한다. */
 const MSG_KEY_WINDOW = 60;
