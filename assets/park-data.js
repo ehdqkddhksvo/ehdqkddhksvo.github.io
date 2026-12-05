@@ -85,6 +85,31 @@ export const CHARS = [
     /* 업무 전달 경로 — 연결만으로 자동 실행된다고 가정하지 않는다(실증 전 수동 전달). */
     dispatch:{ channel:'회의실 멘션(@닷 · @dot)', auto:false, github:'미실증' } }
 ];
+/* ── 8번째 비서 궁디 (Issue #4 · 2026-12-05 대표님 승인) ─────────────
+   키링 AI 비서. 아직 클럽하우스 수신 확인(ack) 연동 전이므로 경마장·마구간의
+   말/에셋 명단(CHARS)에는 넣지 않고, 멘션 선택과 수신 확인 명단에만 넣는다.
+   ackLinked:false → 화면에서 '확인 불가'. 연동 전 비서를 확인된 것처럼
+   표시하지 않는다(허위 완료 금지).
+   기존 7인은 수신 확인 이벤트 helper(recordAck)로 자기 확인을 남길 수 있는
+   명단으로 본다. 자동 기동 여부(dispatch.auto)와는 별개다.            ── */
+export const GUNGDI = {
+  key:'gungdi', name:'궁디', horse:'', no:8, emoji:'🔑',
+  primary:'#0D9488', deep:'#0F766E', accent:'#CCFBF1',
+  silk:'#0D9488', silkAlt:'#CCFBF1', silkFg:'#FFFFFF', plate:{ bg:'#0F766E', fg:'#CCFBF1' },
+  division:'실행지원팀', role:'실행지원팀장', duties:'전화·예약·문의·해지·외부 업무 실행',
+  dispatch:{ channel:'키링 앱(수신 연동 전)', auto:false, github:'미연동' },
+  ackLinked:false, integrated:false
+};
+/* 클럽하우스 멘션·수신 확인의 8인 명단. CHARS(7인)는 경마공원 렌더 명단으로 그대로 둔다. */
+export const MENTION_ROSTER = [...CHARS.map(c => ({ ...c, ackLinked:true, integrated:true })), GUNGDI];
+export const ROSTER_BY_NAME = Object.fromEntries(MENTION_ROSTER.map(c => [c.name, c]));
+export const ROSTER_BY_KEY = Object.fromEntries(MENTION_ROSTER.map(c => [c.key, c]));
+export function rosterOf(v){
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return null;
+  return ROSTER_BY_NAME[s] || ROSTER_BY_KEY[s.toLowerCase()] || null;
+}
+export const allTargetNames = () => MENTION_ROSTER.map(c => c.name);
 export const CHARS_BY_NAME = Object.fromEntries(CHARS.map(c => [c.name, c]));
 
 /* 명단에 없는 비서도 크래시 없이 렌더 (슈슈 가이드 §2 FALLBACK) */
@@ -98,7 +123,7 @@ export const FALLBACK = {
 };
 export function charOf(name){
   const n = normPerson(name);
-  const hit = CHARS.find(c => c.name === n || c.key === String(name || '').toLowerCase());
+  const hit = MENTION_ROSTER.find(c => c.name === n || c.key === String(name || '').toLowerCase());
   return hit || Object.assign({}, FALLBACK, { name: n || FALLBACK.name });
 }
 
@@ -133,15 +158,15 @@ export function parseMentions(text){
     const body = tok.slice(1);
     const lower = body.toLowerCase();
     if (lower === '전체' || lower === '모두' || lower === 'all' || lower === 'everyone') { all = true; return; }
-    const hit = CHARS.find(c => c.name === body || c.key === lower || normPerson(body) === c.name);
+    const hit = rosterOf(body) || MENTION_ROSTER.find(c => normPerson(body) === c.name);
     if (hit && !names.includes(hit.name)) names.push(hit.name);
   });
   return { all, names, text: raw.join(' ') };
 }
-/* 지목된 비서 이름(들). '@전체'면 전원. */
+/* 지목된 비서 이름(들). '@전체'면 8인 전원. */
 export function mentionTargets(text){
   const m = parseMentions(text);
-  return m.all ? CHARS.map(c => c.name) : m.names;
+  return m.all ? allTargetNames() : m.names;
 }
 /* 본문에서 '@토큰' 을 이름표 span 으로 감싼다(HTML 이스케이프 후). */
 export function highlightMentions(text){
@@ -149,7 +174,7 @@ export function highlightMentions(text){
     .replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
     .replace(/@([0-9A-Za-z가-힣_]+)/g, (m0, body) => {
       const lower = body.toLowerCase();
-      const c = CHARS.find(x => x.name === body || x.key === lower || normPerson(body) === x.name);
+      const c = rosterOf(body) || MENTION_ROSTER.find(x => normPerson(body) === x.name);
       const isAll = ['전체', '모두', 'all', 'everyone'].includes(lower);
       if (!c && !isAll) return m0;
       const color = c ? c.primary : '#334155';
@@ -579,10 +604,201 @@ const SYS_NAME = '시스템';
 export function isMineMsg(m){ return normName(m && m.by) === normName(store.me); }
 export function msgConfirmed(m){ if (!m) return true; if (isMineMsg(m)) return true; return m.confirmed === true || m.confirmed === 'true'; }
 
-export async function sendMessage(text, attachments){
-  const msg = { by: store.me, from: store.me, text: String(text || ''), at: nowMs(), room: '회의실' };
+/* ═══════════════════════════════════════════════════════════════
+   Issue #4 — 멘션 대상 스냅샷 · 수신 확인(receipt) · 확인 이벤트
+   ───────────────────────────────────────────────────────────────
+   · 발송 순간의 호출 대상을 messages/{id}/targets 에 이름 배열로 고정한다.
+     @전체 = 8인 전원, 개별/복수 = 선택한 이름만, 멘션 없는 일반 대화 = 회의실 8인.
+   · 확인은 오직 비서가 실제 처리하면서 남긴 이벤트(messages/{id}/acks/{key})로만
+     집계한다. check.sh 폴링·DB GET·온라인 상태로 읽음/착수를 추정하지 않는다.
+   · ackLinked:false(궁디)는 '확인 불가'로 남긴다. 없는 확인을 만들지 않는다.
+   ═══════════════════════════════════════════════════════════════ */
+function uniqueNames(list){
+  const out = [];
+  (list || []).forEach(v => {
+    const a = rosterOf(v);
+    if (a && !out.includes(a.name)) out.push(a.name);
+  });
+  return out;
+}
+/* 메시지에 저장된 발송 당시 대상 스냅샷. 없으면(구 메시지) 본문 멘션에서 복원한다. */
+export function messageTargets(m){
+  if (!m) return [];
+  const raw = m.targets;
+  let names = [];
+  if (Array.isArray(raw)) names = raw;
+  else if (raw && typeof raw === 'object') names = Object.keys(raw).filter(k => raw[k] != null && raw[k] !== false)
+    .map(k => (typeof raw[k] === 'object' && raw[k] ? (raw[k].name || raw[k].who || k) : k));
+  names = uniqueNames(names);
+  if (names.length) return names;
+  const parsed = parseMentions(m.text || '');
+  if (parsed.all) return allTargetNames();
+  if (parsed.names.length) return parsed.names;
+  return allTargetNames();   /* 멘션 없는 일반 대화는 회의실 전원이 수신 대상 */
+}
+export function isWorkMessage(m){
+  if (!m) return false;
+  if (m.kind === 'work' || m.kind === '업무') return true;
+  if (m.kind === 'chat' || m.kind === '일반') return false;
+  const p = parseMentions(m.text || '');
+  return !!(p.all || p.names.length);
+}
+const ACK_RANK = { '미확인':0, '확인':1, '진행 중':2, '보류·실패':2, '완료':3 };
+export function normAckState(v){
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  if (!s) return null;
+  if (['확인','읽음','read','seen','ack','acked'].includes(s)) return '확인';
+  if (['진행','진행 중','진행중','착수','시작','started','working','in_progress','progress'].includes(s)) return '진행 중';
+  if (['완료','done','complete','completed','finished'].includes(s)) return '완료';
+  if (['보류','실패','보류·실패','blocked','failed','fail','error'].includes(s)) return '보류·실패';
+  return null;
+}
+function ackRec(acks, a){
+  if (!acks || !a) return null;
+  const v = acks[a.key] != null ? acks[a.key] : acks[a.name];
+  if (!v) return null;
+  if (typeof v === 'string') return { state: normAckState(v) || '확인', at: 0 };
+  if (typeof v !== 'object') return null;
+  const state = normAckState(v.state || v.status || v.ack);
+  if (!state) return null;
+  return { ...v, state };
+}
+/* 대표 메시지의 파란 체크/인원수와 상세 팝오버용 집계.
+   일반 대화는 읽음(확인)만, 업무 메시지는 연결된 실제 task 상태를 우선한다. */
+export function receiptOf(m){
+  const targetNames = messageTargets(m);
+  const work = isWorkMessage(m);
+  const acks = (m && m.acks) || {};
+  const tasks = taskObjs();
+  const rows = targetNames.map(name => {
+    const a = rosterOf(name);
+    if (!a) return null;
+    const base = { key:a.key, name:a.name, no:a.no, color:a.primary, linked:a.ackLinked !== false };
+    if (a.ackLinked === false){
+      return { ...base, state:'확인 불가', unlinked:true, taskId:'', times:{} };
+    }
+    const rec = ackRec(acks, a);
+    let state = rec ? rec.state : '미확인';
+    const taskId = String((rec && rec.taskId) || (m && m.taskId) || '');
+    const task = taskId ? tasks.find(t => t.id === taskId) : null;
+    if (work && task){
+      state = task.status === '완료' ? '완료' : task.status === '진행중' ? '진행 중' : (state === '확인' ? '확인' : '미확인');
+    } else if (!work && rec){
+      state = '확인';   /* 일반 대화는 읽음만 */
+    }
+    const confirmedAt = msOf(rec && (rec.confirmedAt || rec.readAt || rec.at)) || (state !== '미확인' ? msOf(rec && rec.at) : 0);
+    const startedAt = msOf(rec && (rec.startedAt || rec.startAt)) ||
+      (task && (task.status === '진행중' || task.status === '완료') ? (task.updatedAt || task.at) : 0);
+    const completedAt = msOf(rec && (rec.completedAt || rec.doneAt)) || (task && task.status === '완료' ? task.doneAt : 0);
+    return { ...base, state, taskId: task ? taskId : '', title: task ? task.title : '',
+      times:{ confirmedAt, startedAt, completedAt } };
+  }).filter(Boolean);
+  /* 읽고 반응한 인원 — 보류·실패도 메시지를 확인한 뒤의 상태이므로 포함한다. */
+  const confirmed = rows.filter(r => ['확인', '진행 중', '완료', '보류·실패'].includes(r.state)).length;
+  return { total: rows.length, confirmed, rows, work, all: parseMentions((m && m.text) || '').all };
+}
+/* 비서가 실제로 메시지를 받아 처리할 때 부르는 확인 이벤트 기록 helper.
+   - 대상 스냅샷에 없는 비서·미연동 비서·없는 메시지는 거부한다.
+   - 같은 상태의 중복 호출은 새 이벤트를 만들지 않고 기존 기록을 돌려준다.
+   - 낮은 단계로 되돌리지 않는다(완료 → 확인 등).
+   사용 예: await recordAck(msgId, '피티', '진행 중', { taskId:'-abc' })
+   ※ 자동 폴링/DB 조회로 부르지 말 것. 비서의 실제 처리 시점에만 부른다. */
+export async function recordAck(msgId, assistant, state, meta = {}){
+  const a = rosterOf(assistant);
+  if (!a) return { ok:false, reason:'unknown-assistant' };
+  if (a.ackLinked === false) return { ok:false, reason:'unlinked' };
+  /* 호출자가 주장한 이름과 대상 비서가 다르면 거부(비서별 쓰기 신원 확인의 최소선).
+     실제 서버 인증은 RTDB 보안 규칙이 담당한다 — docs/issue4-clubhouse.md 참고. */
+  if (meta && meta.by && normPerson(meta.by) !== a.name) return { ok:false, reason:'identity-mismatch' };
+  const m = (S.messages || {})[msgId];
+  if (!m) return { ok:false, reason:'no-message' };
+  const targets = messageTargets(m);
+  if (targets.length && !targets.includes(a.name)) return { ok:false, reason:'not-target' };
+  const st = (state == null || state === '') ? '확인' : normAckState(state);
+  if (!st) return { ok:false, reason:'invalid-state' };
+  const now = nowMs();
+  const taskId = String(meta.taskId || m.taskId || '');
+  const task = taskId ? (S.tasks || {})[taskId] : null;
+  const cleanTaskId = task ? taskId : '';
+  const build = (prev) => {
+    const p = prev && typeof prev === 'object' ? prev : {};
+    return {
+      by: a.name, key: a.key, state: st,
+      at: msOf(p.at) || now,
+      confirmedAt: msOf(p.confirmedAt) || (st === '확인' || st === '진행 중' || st === '완료' || st === '보류·실패' ? now : 0) || null,
+      startedAt: msOf(p.startedAt) || ((st === '진행 중' || st === '완료') ? now : 0) || null,
+      completedAt: msOf(p.completedAt) || (st === '완료' ? now : 0) || null,
+      taskId: cleanTaskId || p.taskId || null,
+      source: 'assistant'
+    };
+  };
+  if (demoMode()){
+    const prev = ackRec(m.acks || {}, a);
+    if (prev && ACK_RANK[prev.state] >= ACK_RANK[st]){
+      return { ok:true, deduped:true, state:prev.state, rec:prev };
+    }
+    const next = build(prev);
+    demoSet('messages/' + msgId + '/acks/' + a.key, next);
+    return { ok:true, deduped:false, state:st, rec:next };
+  }
+  if (store.mode !== 'live') return { ok:false, reason:'not-live' };
+  const path = 'messages/' + msgId + '/acks/' + a.key;
+  const ref = dbRef(path);
+  if (ref && typeof ref.transaction === 'function'){
+    let wrote = false, nextVal = null;
+    const res = await ref.transaction(cur => {
+      const prev = cur && typeof cur === 'object'
+        ? { ...cur, state: normAckState(cur.state || cur.status) }
+        : null;
+      if (prev && prev.state && ACK_RANK[prev.state] >= ACK_RANK[st]) return;   /* 중복·역행 → 중단 */
+      wrote = true; nextVal = build(prev); return nextVal;
+    });
+    return { ok:true, deduped:!wrote, state:wrote ? st : (curState(res && res.snapshot && res.snapshot.val()) || st) };
+  }
+  /* SDK 없이 REST 폴링 모드일 때의 안전한 1회 기록(중복 방지용으로 현재 값만 확인) */
+  const url = DB_URL + '/' + ROOT + '/' + path + '.json';
+  const cur = await fetch(url, { cache:'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const prev = cur && typeof cur === 'object' ? { ...cur, state: normAckState(cur.state) } : null;
+  if (prev && prev.state && ACK_RANK[prev.state] >= ACK_RANK[st]){
+    return { ok:true, deduped:true, state:prev.state, rec:prev };
+  }
+  const next = build(prev);
+  const res = await fetch(url, { method:'PUT', body: JSON.stringify(next) });
+  if (!res.ok) return { ok:false, reason:'write-' + res.status };
+  return { ok:true, deduped:false, state:st, rec:next };
+}
+function curState(v){ const s = v && typeof v === 'object' ? normAckState(v.state || v.status) : null; return s; }
+/* 로그인한 비서 화면에서 자기 이름으로 기록할 때 */
+export async function ackMessage(msgId, state, meta = {}){
+  if (!ROSTER_BY_NAME[store.me]) return { ok:false, reason:'not-assistant' };
+  return recordAck(msgId, store.me, state, meta);
+}
+
+export async function sendMessage(text, attachments, extra = {}){
+  const body = String(text || '');
+  const parsed = parseMentions(body);
+  const picked = Array.isArray(extra.targets) ? uniqueNames(extra.targets) : null;
+  const names = picked && picked.length ? picked
+    : parsed.all ? allTargetNames()
+    : parsed.names.length ? parsed.names
+    : allTargetNames();
+  const explicit = !!(picked && picked.length) || parsed.all || parsed.names.length > 0;
+  const msg = {
+    by: store.me, from: store.me, text: body, at: nowMs(), room: '회의실',
+    targets: names, targetsAll: parsed.all,
+    kind: extra.kind || (explicit ? 'work' : 'chat')
+  };
+  if (extra.taskId) msg.taskId = String(extra.taskId);
   if (attachments && attachments.length) msg.attachments = attachments;
+  if (extra && extra.replyToId){
+    msg.replyTo = extra.replyTo;
+    msg.replyToId = extra.replyToId;
+    msg.replyToAuthor = extra.replyToAuthor;
+    msg.replyToText = extra.replyToText;
+    msg.replyToAttachment = !!extra.replyToAttachment;
+  }
   await write('messages/' + newId(), msg);
+  return msg;
 }
 export async function editMessage(id, text, before){
   await patch('messages/' + id, { text, editedAt: nowMs() });
@@ -767,10 +983,23 @@ export function loadDemo(){
   assistants.popo.status = '업무 중';
   const limits = { pepe: { name:'페페', percent: 42 }, cocoball: { name:'코코볼', percent: null } };   /* 포포는 소진 기록이 없어 '미확인' */
   const messages = {
-    'demo-m1': { by:'대표님', text:'@전체 PICKLE RACE PARK 개편 작업 즉시 진행. 실제 업무 데이터로 말이 움직이게 해줘.', at: t - 3600000, room:'회의실' },
-    'demo-m2': { by:'포포', text:'접수했습니다. 슈디 3D 개발, 페페 검수로 진행하겠습니다.', at: t - 3500000, room:'회의실', confirmed:true },
+    'demo-m1': { by:'대표님', text:'@전체 PICKLE RACE PARK 개편 작업 즉시 진행. 실제 업무 데이터로 말이 움직이게 해줘.',
+      at: t - 3600000, room:'회의실', targets: allTargetNames(), targetsAll: true, kind:'work',
+      acks: {
+        popo: { by:'포포', key:'popo', state:'확인', at: t - 3540000, confirmedAt: t - 3540000 },
+        shudi:{ by:'슈디', key:'shudi', state:'진행 중', at: t - 3480000, confirmedAt: t - 3480000,
+                 startedAt: t - 3420000, taskId:'demo-3' },
+        piti: { by:'피티', key:'piti', state:'완료', at: t - 3400000, confirmedAt: t - 3400000,
+                 startedAt: t - 3300000, completedAt: t - 3000000 }
+      } },
+    'demo-m2': { by:'포포', text:'접수했습니다. 슈디 3D 개발, 페페 검수로 진행하겠습니다.', at: t - 3500000, room:'회의실',
+      targets: allTargetNames(), kind:'chat',
+      acks: { popo:{ by:'포포', key:'popo', state:'확인', at:t - 3500000, confirmedAt:t - 3500000 } } },
     'demo-m3': { by:'슈디', text:'트랙·마구간·운영본부·클럽하우스 배치 끝냈고, 이제 말 7마리 움직임 붙입니다.', at: t - 600000, room:'회의실' },
-    'demo-m4': { by:'대표님', text:'@닷 신규 자영업 수익사업 조사 우선으로 진행하고, @피티 조사분과 교차검증해줘. 기존 예약 조사와 중복 금지.', at: t - 420000, room:'회의실' },
+    'demo-m4': { by:'대표님', text:'@닷 신규 자영업 수익사업 조사 우선으로 진행하고, @피티 조사분과 교차검증해줘. 기존 예약 조사와 중복 금지.',
+      at: t - 420000, room:'회의실', targets:['닷','피티'], kind:'work',
+      acks: { dot:{ by:'닷', key:'dot', state:'진행 중', at:t - 400000, confirmedAt:t - 400000,
+                    startedAt:t - 390000, taskId:'demo-7' } } },
     'demo-m5': { by:'닷', text:'접수했습니다. 공식 정책 원문·수수료·정산 조건부터 축적하고, 피티 자료는 독립 교차검증으로 확인하겠습니다.', at: t - 380000, room:'회의실' }
   };
   applyRoot({ tasks, assistants, limits, messages,

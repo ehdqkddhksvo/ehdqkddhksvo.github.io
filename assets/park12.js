@@ -4,14 +4,14 @@
    — 비서 7인(2026-12-03 Issue #5)도 명단(D.CHARS)에서 그대로 들어온다.
    로그인 게이트·데모 모드·실시간 데이터 계약은 v11 그대로 유지한다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=13l';
-import { HybridScene } from './park-hybrid.js?v=13l';
-import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=13l';
-import { ParkUI } from './park-ui.js?v=13l';
+import * as D from './park-data.js?v=13m';
+import { HybridScene } from './park-hybrid.js?v=13m';
+import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=13m';
+import { ParkUI } from './park-ui.js?v=13m';
 import { laneOffsets, courseLaneOffsets, STABLE_STALLS, stableOnFor, COURSE_TUNE, COURSE_FORMATION,
-  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=13l';
+  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=13m';
 
-const APP_VER = '13l';
+const APP_VER = '13m';
 const qs = new URLSearchParams(location.search);
 const DEMO = qs.get('demo') === '1';
 const TOD = qs.get('tod') || 'auto';
@@ -426,6 +426,11 @@ window.__park = {
   chars: () => D.CHARS.map(c => ({ key: c.key, name: c.name, no: c.no, division: c.division || '', role: c.role, worksWith: c.worksWith || [], dispatch: c.dispatch || null })),
   mentions: (t) => D.parseMentions(t),
   mentionTargets: (t) => D.mentionTargets(t),
+  /* Issue #4 검증용 — 8인 명단·메시지별 수신 확인·확인 이벤트 helper */
+  roster: () => D.MENTION_ROSTER.map(c => ({ key:c.key, name:c.name, no:c.no, role:c.role, ackLinked:c.ackLinked !== false })),
+  messageTargets: id => D.messageTargets((D.S.messages || {})[id]),
+  receipt: id => D.receiptOf((D.S.messages || {})[id]),
+  ack: (id, who, state, meta) => D.recordAck(id, who, state, meta || {}),
   /* Issue #6 연계 — 닷 업무 고유 ID·중복 방지(순수 함수) */
   dotTaskId: (o) => D.dotTaskId(o || {}),
   dotDedupe: (l) => D.dotDedupe(l),

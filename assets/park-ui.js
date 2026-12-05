@@ -14,8 +14,8 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=13l';
-import { portraitFile } from './park12-horse.js?v=13l';
+import * as D from './park-data.js?v=13m';
+import { portraitFile } from './park12-horse.js?v=13m';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
@@ -92,18 +92,10 @@ function stampName(){
 /* 회의실 쓰기 — 기존 sendMessage 와 같은 경로·모양에 답장 메타데이터를 더한다.
    (park-data.js 의 sendMessage 가 세 번째 인자를 받게 되면 그대로 위임해도 된다) */
 async function sendParkMessage(text, attachments, extra){
-  const msg = { by: D.store.me, from: D.store.me, text: String(text || ''), at: D.nowMs(), room: '회의실' };
-  const atts = (attachments || []).filter(a => a && a.dataUrl);
-  if (atts.length) msg.attachments = atts.map(a => ({ name: a.name, type: a.type, size: a.size, dataUrl: a.dataUrl }));
-  if (extra && extra.replyToId){
-    msg.replyTo = extra.replyTo;
-    msg.replyToId = extra.replyToId;
-    msg.replyToAuthor = extra.replyToAuthor;
-    msg.replyToText = extra.replyToText;
-    msg.replyToAttachment = !!extra.replyToAttachment;
-  }
-  await D.write('messages/' + D.newId(), msg);
-  return msg;
+  const atts = (attachments || []).filter(a => a && a.dataUrl)
+    .map(a => ({ name: a.name, type: a.type, size: a.size, dataUrl: a.dataUrl }));
+  /* 데이터 계층이 발송 당시 대상 스냅샷(targets)·업무/일반 구분을 함께 저장한다. */
+  return D.sendMessage(text, atts, extra || {});
 }
 
 /* ── 새 요소 스타일 (park.css 로 옮겨도 되는 임시 블록 · 같은 선택자면 park.css 가 이긴다) ── */
@@ -164,6 +156,7 @@ export class ParkUI {
     this.query = '';
     this.attachments = [];
     this.replyTo = null;
+    this.mentionSel = { all: false, names: [] };
     this.msgLimit = 60;
     this._zoomEl = null;
     this._msgById = new Map();
@@ -188,9 +181,15 @@ export class ParkUI {
     document.getElementById('overviewBtn').addEventListener('click', () => { this.close(); this.scene.resetView(); });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
+      if (this._receiptOpen){ this.closeReceipt(); e.preventDefault(); return; }
       if (this._zoomEl && this._zoomEl.classList.contains('on')){ this.closeZoom(); return; }
       if (this.replyTo){ this.cancelReply(); e.preventDefault(); return; }
       if (this.view){ this.collapseOrClose(); }
+    });
+    document.addEventListener('click', e => {
+      if (!this._receiptOpen) return;
+      if (e.target.closest && (e.target.closest('#receiptPop') || e.target.closest('[data-receipt]'))) return;
+      this.closeReceipt();
     });
     this.bodyEl.addEventListener('click', e => this.onClick(e));
     this.bodyEl.addEventListener('submit', e => this.onSubmit(e));
@@ -278,6 +277,7 @@ export class ParkUI {
 
   openFacility(key){
     clearTimeout(this._charTimer);
+    this.closeReceipt();
     if (key !== 'club') this.replyTo = null;   /* 답장 인용은 회의실에서만 */
     this.view = { type: 'facility', key };
     this.scene.follow = null;
@@ -370,6 +370,7 @@ export class ParkUI {
   /* 클릭 → 0.9s 3/4 앞측면 줌인 → 도착과 동시에 익살 표정 0.45s → 상세 카드 */
   openChar(key, { instant = false, stay = false } = {}){
     clearTimeout(this._charTimer);
+    this.closeReceipt();
     this.replyTo = null;
     this.view = { type: 'char', key };
     this.scene.setSelected(key);
@@ -416,10 +417,12 @@ export class ParkUI {
 
   close(){
     clearTimeout(this._charTimer);
+    this.closeReceipt();
     this.view = null;
     this.editing = null;
     this.attachments = [];
     this.replyTo = null;
+    this.mentionSel = { all: false, names: [] };
     this.monitorOwner = '';
     this.ownerFilter = null;
     this._forceSel = null;
@@ -448,6 +451,7 @@ export class ParkUI {
   /* ── 렌더 ── */
   render(){
     if (!this.view) return;
+    this.closeReceipt();
     this.needsRender = false;
     if (this.view.type === 'char') this.renderChar(this.view.key);
     else if (this.view.key === 'course') this.renderCourse();
@@ -528,7 +532,7 @@ export class ParkUI {
         <div class="crow">
           <select name="owner" aria-label="담당">
             <option value="">전체</option>
-            ${D.CHARS.map(c => `<option value="${c.name}"${c.name === sel ? ' selected' : ''}>${c.name}</option>`).join('')}
+            ${D.MENTION_ROSTER.map(c => `<option value="${c.name}"${c.name === sel ? ' selected' : ''}>${c.name}</option>`).join('')}
           </select>
           <button class="attbtn" type="button" data-att-pick title="사진·파일 첨부" aria-label="사진·파일 첨부">＋</button>
           <input type="file" class="attfile" data-att multiple tabindex="-1" aria-hidden="true">
@@ -594,24 +598,163 @@ export class ParkUI {
     </div>`;
   }
 
-  /* ── 회의실 (지시창) ── */
+  /* ── v13m Issue #4: 클럽하우스 멘션 선택 (8인 · 복수 선택) ──
+     선택은 본문에 @전체/@이름 을 "삽입"만 한다. 실제 자동 실행과 구분하기 위해
+     선택 UI에는 '자동 실행 아님'을 항상 적고, 연동 전 비서는 '확인 불가'로 둔다. */
+  mentionHtml(){
+    const sel = this.mentionSel || { all: false, names: [] };
+    const on = tok => sel.all ? tok === '전체' : sel.names.includes(tok);
+    const chip = (tok, label, linked = true) => `<button type="button" class="mpchip${on(tok) ? ' on' : ''}${linked ? '' : ' unlinked'}" data-mention-toggle="${esc(tok)}" aria-pressed="${on(tok)}"${linked ? '' : ' title="아직 수신 연동 전 · 확인 불가로 표시"'}>@${esc(label)}${linked ? '' : '<i>연동 전</i>'}</button>`;
+    const count = sel.all ? D.MENTION_ROSTER.length : sel.names.length;
+    const prefix = this.mentionPrefix();
+    return `<div class="mpick" data-mention-picker>
+      <div class="mpick-head"><b>호출 대상</b><span>${count ? count + '명 선택' : '선택 없음'}</span></div>
+      <div class="mpick-chips">${chip('전체', '전체')}${D.MENTION_ROSTER.map(c => chip(c.name, c.name, c.ackLinked !== false)).join('')}</div>
+      <div class="mpick-sum">${prefix ? `본문에 <code>${esc(prefix.trim())}</code> 삽입` : '대상을 고르면 본문에 @멘션이 들어갑니다'}</div>
+      <p class="mpick-note">선택은 <b>멘션만 삽입</b>합니다 · 자동 실행 아님 · 연동 전 비서는 <b>확인 불가</b></p>
+    </div>`;
+  }
+
+  mentionPrefix(){
+    const sel = this.mentionSel || { all: false, names: [] };
+    if (sel.all) return '@전체 ';
+    if (!sel.names.length) return '';
+    return sel.names.map(n => '@' + n).join(' ') + ' ';
+  }
+
+  /* 본문 맨 앞의 @전체/@이름 토큰만 걷어낸다(중간에 쓴 멘션은 건드리지 않는다). */
+  stripLeadingMentions(text){
+    let s = String(text || '');
+    for (let i = 0; i < 12; i++){
+      const m = s.match(/^@([0-9A-Za-z가-힣_]+)[ \t]*/);
+      if (!m) break;
+      const tok = m[1].toLowerCase();
+      const ok = ['전체', '모두', 'all', 'everyone'].includes(tok) || !!D.rosterOf(tok);
+      if (!ok) break;
+      s = s.slice(m[0].length);
+    }
+    return s;
+  }
+
+  toggleMention(tok){
+    const cur = this.mentionSel || { all: false, names: [] };
+    if (tok === '전체'){
+      this.mentionSel = cur.all ? { all: false, names: [] } : { all: true, names: [] };
+    } else {
+      let names = cur.all ? [] : cur.names.slice();
+      names = names.includes(tok) ? names.filter(n => n !== tok) : names.concat(tok);
+      const order = Object.fromEntries(D.MENTION_ROSTER.map((c, i) => [c.name, i]));
+      names.sort((a, b) => order[a] - order[b]);
+      this.mentionSel = { all: false, names };
+    }
+    this.syncMentionUI();
+  }
+
+  /* 칩·요약·본문 접두어를 한 번에 맞춘다. 입력 중 글자는 보존한다. */
+  syncMentionUI(form){
+    const f = form || this.bodyEl.querySelector('form[data-form="chat"]');
+    if (!f) return;
+    const sel = this.mentionSel || { all: false, names: [] };
+    f.querySelectorAll('[data-mention-toggle]').forEach(b => {
+      const tok = b.dataset.mentionToggle;
+      const on = sel.all ? tok === '전체' : sel.names.includes(tok);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    const count = sel.all ? D.MENTION_ROSTER.length : sel.names.length;
+    const head = f.querySelector('.mpick-head span');
+    if (head) head.textContent = count ? count + '명 선택' : '선택 없음';
+    const prefix = this.mentionPrefix();
+    const sum = f.querySelector('.mpick-sum');
+    if (sum) sum.innerHTML = prefix ? `본문에 <code>${esc(prefix.trim())}</code> 삽입` : '대상을 고르면 본문에 @멘션이 들어갑니다';
+    const ta = f.querySelector('textarea[data-compose]');
+    if (ta){
+      const core = this.stripLeadingMentions(ta.value);
+      ta.value = prefix + core;
+      ta.focus();
+      const n = ta.value.length;
+      try{ ta.setSelectionRange(n, n); }catch(e){}
+    }
+  }
+
+  /* ── 수신 확인 상세 팝오버 (파란 체크/인원수 클릭) ── */
+  openReceipt(id){
+    const m = this._msgById.get(id) || (D.S.messages || {})[id];
+    if (!m){ this.toast('메시지를 찾을 수 없습니다'); return; }
+    const r = D.receiptOf(m);
+    let el = document.getElementById('receiptPop');
+    if (!el){
+      el = document.createElement('div');
+      el.id = 'receiptPop';
+      document.body.appendChild(el);
+      el.addEventListener('click', e => {
+        if (e.target === el || (e.target.closest && e.target.closest('[data-receipt-close]'))) this.closeReceipt();
+      });
+    }
+    const labelCls = { '확인':'read', '진행 중':'work', '완료':'done', '보류·실패':'fail', '확인 불가':'na', '미확인':'wait' };
+    const row = rw => {
+      if (!rw) return '';
+      const ts = [];
+      if (rw.times.confirmedAt) ts.push('확인 ' + fmt(rw.times.confirmedAt));
+      if (rw.times.startedAt) ts.push('착수 ' + fmt(rw.times.startedAt));
+      if (rw.times.completedAt) ts.push('완료 ' + fmt(rw.times.completedAt));
+      const tail = rw.unlinked ? '수신 연동 전 · 확인 불가' : (ts.length ? ts.join(' · ') : '기록 없음');
+      return `<div class="rp-row">
+        <i class="rp-no" style="background:${esc(rw.color)}">${rw.no}</i>
+        <div class="rp-main"><b>${esc(rw.name)}</b><em>${esc(tail)}</em>${rw.taskId ? `<u>task ${esc(rw.taskId)}${rw.title ? ' · ' + esc(rw.title) : ''}</u>` : ''}</div>
+        <span class="rp-state ${labelCls[rw.state] || 'wait'}">${esc(rw.state)}</span>
+      </div>`;
+    };
+    el.innerHTML = `<div class="rp-card" role="dialog" aria-label="수신 확인 상세">
+      <div class="rp-head"><div><b>수신 확인 <span>${r.confirmed}/${r.total}</span></b><em>${r.work ? '업무 메시지 · 연결된 task 상태 반영' : '일반 대화 · 읽음만 집계'}</em></div><button type="button" class="rp-close" data-receipt-close aria-label="닫기">×</button></div>
+      <div class="rp-list">${r.rows.map(row).join('')}</div>
+      <p class="rp-foot">비서가 실제 처리하며 남긴 수신 이벤트만 집계합니다. check.sh 폴링·접속 상태로 추정하지 않으며, 연동 전 비서는 확인 불가입니다.</p>
+    </div>`;
+    el.classList.add('on');
+    this._receiptOpen = id;
+    const btn = Array.from(this.bodyEl.querySelectorAll('[data-receipt]')).find(b => b.dataset.receipt === id);
+    if (this.isCompact()){
+      el.dataset.mobile = '1';
+      el.style.left = el.style.top = el.style.right = el.style.bottom = el.style.maxHeight = '';
+    } else {
+      el.dataset.mobile = '0';
+      const rect = btn ? btn.getBoundingClientRect() : { left: window.innerWidth - 360, bottom: 120, top: 120 };
+      const w = 332;
+      let left = Math.min(window.innerWidth - w - 12, Math.max(12, rect.left - w + 70));
+      let top = rect.bottom + 8;
+      if (window.innerHeight - top < 260) top = Math.max(8, rect.top - 548);
+      el.style.left = left + 'px';
+      el.style.top = top + 'px';
+      el.style.maxHeight = Math.max(220, window.innerHeight - top - 8) + 'px';
+    }
+    const close = el.querySelector('[data-receipt-close]');
+    if (close) close.focus();
+  }
+
+  closeReceipt(){
+    const el = document.getElementById('receiptPop');
+    if (el) el.classList.remove('on');
+    this._receiptOpen = null;
+  }
+
   renderClub(){
     this.setHead('CLUBHOUSE', '클럽하우스');
     const all = D.messagesView();
     this._msgById = new Map(all.map(m => [m.id, m]));
     const msgs = all.slice(-Math.max(60, this.msgLimit));
     this.bodyEl.innerHTML = `
-      <p class="p-desc">회의실입니다. 지시 입력·수정·삭제와 확인 표시가 기존 오피스와 같은 방식으로 기록됩니다. 사진은 Ctrl+V로 붙여넣고, 메시지의 ‘답장’으로 원문을 인용할 수 있습니다.</p>
+      <p class="p-desc">회의실입니다. 아래에서 호출할 비서를 고르면 본문에 <b>@전체</b> 또는 <b>@이름</b>이 들어갑니다. 사진은 Ctrl+V로 붙여넣고, 메시지의 ‘답장’으로 원문을 인용할 수 있습니다.</p>
       <div class="chat">${msgs.map(m => this.msgRow(m)).join('') || '<div class="empty">아직 메시지가 없습니다.</div>'}</div>
       <form class="compose chat-compose" data-form="chat">
         ${this.replyBar()}
+        ${this.mentionHtml()}
         <div class="crow">
           <button class="attbtn" type="button" data-att-pick title="사진·파일 첨부" aria-label="사진·파일 첨부">＋</button>
           <input type="file" class="attfile" data-att multiple tabindex="-1" aria-hidden="true">
           <span class="attlist" data-att-tray${this.attachments.length ? '' : ' hidden'}>${this.attachments.map((a, i) => this.attChip(a, i)).join('')}</span>
           <button class="send" type="submit">보내기</button>
         </div>
-        <textarea name="text" rows="2" placeholder="회의실에 메시지 · 지시를 남기세요 (사진은 Ctrl+V)" data-compose></textarea>
+        <textarea name="text" rows="2" placeholder="회의실에 메시지 · 지시를 남기세요 (대상 선택 시 @멘션 자동 삽입 · 사진은 Ctrl+V)" data-compose></textarea>
         <p class="atthint">${ATT_HINT}</p>
       </form>
       ${this.footer()}`;
@@ -653,6 +796,7 @@ export class ParkUI {
     const mine = D.isMineMsg(m);
     const sys = m.system === true || m.byName === '시스템';
     const confirmed = D.msgConfirmed(m);
+    const receipt = mine && !sys ? D.receiptOf(m) : null;
     const editing = this.editing === m.id;
     const atts = attList(m);
     const q = replyOf(m);
@@ -662,6 +806,7 @@ export class ParkUI {
     const color = avatarColor(m.byName);
     return `<div class="msg ${sys ? 'sys' : ''} ${mine ? 'mine' : ''}" data-msg="${esc(m.id)}">
       <div class="mhead"><span class="who" style="color:${color}">${esc(m.byName || '—')}</span><span class="at">${esc(fmt(m.at))}${m.editedAt ? ' · 수정됨' : ''}</span>
+      ${receipt ? `<button class="receipt${receipt.confirmed ? ' has' : ''}" type="button" data-receipt="${esc(m.id)}" aria-label="수신 확인 ${receipt.confirmed}/${receipt.total}명" title="눌러서 비서별 수신 확인 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12.5l5 5L20 4.5"/><path d="M7 12.5l5 5L22 6"/></svg><b>${receipt.confirmed}/${receipt.total}</b></button>` : ''}
       ${!sys ? `${!mine ? `<button class="cf ${confirmed ? 'on' : ''}" type="button" data-msg-conf="${esc(m.id)}">${confirmed ? '확인됨' : '확인'}</button>` : ''}
       <button class="replybtn" type="button" data-reply="${esc(m.id)}" title="이 메시지에 답장">답장</button>` : ''}</div>
       ${q ? `<button type="button" class="msgquote" data-quote="${esc(q.id)}" title="원문으로 이동">
@@ -716,9 +861,12 @@ export class ParkUI {
 
   /* ── 이벤트 ── */
   onClick(e){
-    const t = e.target.closest('[data-char],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image]');
+    const t = e.target.closest('[data-char],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close]');
     if (!t) return;
     const d = t.dataset;
+    if (d.mentionToggle){ this.toggleMention(d.mentionToggle); return; }
+    if (d.receipt){ this.openReceipt(d.receipt); return; }
+    if (d.receiptClose !== undefined){ this.closeReceipt(); return; }
     if (d.char){ this.openChar(d.char); return; }
     if (d.taskToggle){ this.openTask = this.openTask === d.taskToggle ? null : d.taskToggle; this.render(); return; }
     if (d.taskCycle){ D.cycleTask(d.taskCycle).catch(() => this.toast('변경하지 못했습니다')); return; }
@@ -799,14 +947,18 @@ export class ParkUI {
     e.preventDefault();
     const fd = new FormData(form);
     if (form.dataset.form === 'chat'){
-      const text = String(fd.get('text') || '').trim();
+      const ta = form.querySelector('textarea');
+      let text = String(fd.get('text') || '').trim();
+      /* 칩으로 고른 대상이 있으면, 사용자가 접두어를 지웠어도 발송 직전에 정확히 다시 넣는다. */
+      const pre = this.mentionPrefix();
+      if (pre){ text = pre + this.stripLeadingMentions(text); if (ta) ta.value = text; }
       const atts = this.attachments.slice();
       if (!text && !atts.length) return;
       const extra = this.replyFields();
-      const ta = form.querySelector('textarea');
       sendParkMessage(text, atts, extra).then(() => {
         this.attachments = [];
         this.replyTo = null;
+        this.mentionSel = { all: false, names: [] };
         if (ta) ta.value = '';
         this.render();
         const next = this.bodyEl.querySelector('form[data-form="chat"] textarea');
