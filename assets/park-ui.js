@@ -14,8 +14,8 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=14';
-import { portraitFile } from './park12-horse.js?v=14';
+import * as D from './park-data.js?v=15';
+import { portraitFile } from './park12-horse.js?v=15';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
@@ -491,7 +491,8 @@ export class ParkUI {
     this.replyTo = null;
     this.view = { type: 'char', key };
     this.scene.setSelected(key);
-    if (this.isCompact()) this.scene.followCharacter(key);
+    /* v15: 메인 L0 은 정적 이미지 — 카드 전환만으로 경마장으로 튀지 않게, 코스에서만 따라간다. */
+    if (this.isCompact() && this.scene.view === 'course') this.scene.followCharacter(key);
     this.showDrawer(true);
     this.render();
   }

@@ -8,11 +8,11 @@
      말의 위치·크기·방향은 플레이트에서 측정한 트랙 경로(TRACK_PATH)를 따른다.
    ───────────────────────────────────────────────────────────── */
 import * as THREE from 'three';
-import { computeEnvironment } from './park-sky.js?v=14';
+import { computeEnvironment } from './park-sky.js?v=15';
 import { HorseSprite, RES as SPRITE_RES, shadowImage, HORSE_H_M, sheetInfo,
   headingAngle2D, spriteWidth, frameCount as horseFrameCount, portraitFile,
   pickHorseAngle, prefetchHorseAngle, clearPrefetch, markFirstPaint
-} from './park12-horse.js?v=14';
+} from './park12-horse.js?v=15';
 import {
   STAGE, TRACK_PATH, HORSE_IDENTITY, HORSE_FALLBACK, LANES, LABEL_ANCHORS, laneOffsets,
   VIEWS, VIEW_FOCUS, HORSE_SCALE_K, LAP_SECONDS, SHADOW_LEN, COURSE_PATH,
@@ -21,7 +21,7 @@ import {
   COURSE_PPM_MIN, COURSE_RAIL_EDGE, courseTune,
   courseFormation, courseRows, courseFrontLanes, courseBackLanes, courseSlotOrder, CAM_V,
   COURSE_FENCE_BANDS
-} from './park12-data.js?v=14';
+} from './park12-data.js?v=15';
 
 const DEG = Math.PI / 180;
 const STATUS_CLASS = { '업무 진행':'work', '협업 중':'collab', '휴식':'rest', '출발 대기':'wait', '출발 준비':'wait', '토큰 소진':'off', '업무 완료':'done', '대기':'wait', '업무 대행':'dep', '진행률 미확인':'wait' };
@@ -219,52 +219,19 @@ export class HybridScene {
     this.camera.position.set(0, 0, 1200);
     this.camera.lookAt(0, 0, 0);
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !this.isMobile, premultipliedAlpha: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 2));
-    this.renderer.setClearColor(0x000000, 0);
-    /* v12e: GPU 컨텍스트를 잃으면 WebGL 캔버스가 불투명 흰 판으로 합성돼 플레이트와 말을 덮는다.
-       잃은 동안은 캔버스를 숨기고(플레이트 + 2D 말 레이어는 그대로), 복구되면 다시 쓴다. */
+    /* ── v15 경량화: 3D 엔진(WebGL 렌더러·씬·스프라이트 레이어)은 **필요할 때** 만든다 ──
+       메인(전체 보기 L0)은 정적 히어로 이미지 + DOM 라벨/히트박스만 쓴다. 경마장(course)
+       상세로 들어갈 때 ensureGL() 이 렌더러를 세우고, 그때부터 rAF 루프가 돈다.
+       그래서 첫 화면에서 GPU 컨텍스트·말 시트(170MB대)를 하나도 건드리지 않는다. */
+    this.glReady = false;
+    this.glFailed = false;
     this.glLost = false;
-    const glc = this.renderer.getContext();
-    canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      this.glLost = true;
-      canvas.classList.add('gl-lost');
-    });
-    canvas.addEventListener('webglcontextrestored', () => {
-      this.glLost = false;
-      canvas.classList.remove('gl-lost');
-    });
-    if (glc && glc.isContextLost && glc.isContextLost()){ this.glLost = true; canvas.classList.add('gl-lost'); }
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
-    this.renderer.debug.checkShaderErrors = false;
-
-    this.scene = new THREE.Scene();
-    this.buildLights();
-
-    /* v12b 실사 스프라이트 레이어(2D) — 플레이트 위, 먼지·종이 조각 아래
-       v12f: DPR 대응. 백킹 스토어 = 스테이지 px × (devicePixelRatio × 스테이지 배율).
-       화면에서 실제로 소비하는 기기 픽셀과 1:1이 되어 레티나·모바일에서도 말이 흐려지지 않는다. */
-    this.hsp = document.createElement('canvas');
-    this.hsp.id = 'hsp';
+    this._loop = false;
+    this.raf = 0;
     this.sres = 1;
     this.sresTarget = 1;
-    this.hsp.width = STAGE.w;
-    this.hsp.height = STAGE.h;
-    this.hsp.style.cssText = 'position:absolute;inset:0;width:1920px;height:1080px;pointer-events:none;z-index:2;display:block';
-    this.hsp.setAttribute('aria-hidden', 'true');
-    if (this.stageEl && this.canvas && this.canvas.parentNode === this.stageEl){
-      this.stageEl.insertBefore(this.hsp, this.canvas);
-    } else if (this.stageEl){
-      this.stageEl.appendChild(this.hsp);
-    }
-    this.hctx = this.hsp.getContext('2d');
-    this.hctx.imageSmoothingEnabled = true;
-    this.hctx.imageSmoothingQuality = 'high';
-    this.buildSand();
-    this.applySpriteRes(this.spriteResTarget(), true);
+    this.hsp = null;
+    this.hctx = null;
     this._ftEma = 0; this._slowT = 0; this._fastT = 0;
 
     this.zoom = 1; this.panX = 0; this.panY = 0; this.s0 = 1; this.s = 1;
@@ -277,6 +244,70 @@ export class HybridScene {
     this.overlay = null;       // interior overlay root
     this.monitorSel = null;    // 운영본부 — 지금 관리 중인 비서(모니터 하이라이트)
     this.setupInput();
+  }
+
+  /* ── 3D 엔진 지연 초기화 (v15) ───────────────────────────────────────
+     메인 L0 정적 화면에서는 부르지 않는다. 경마장 상세(말 주행)에 들어갈 때 한 번만 부른다.
+     실패해도 화면은 살아 있어야 한다(플레이트·라벨·드로어는 DOM 이다) — glFailed 로 기억한다. */
+  ensureGL(){
+    if (this.glReady) return true;
+    if (this.glFailed) return false;
+    try{
+      const canvas = this.canvas;
+      this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !this.isMobile, premultipliedAlpha: false, powerPreference: 'high-performance' });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 2));
+      this.renderer.setClearColor(0x000000, 0);
+      /* v12e: GPU 컨텍스트를 잃으면 WebGL 캔버스가 불투명 흰 판으로 합성돼 플레이트와 말을 덮는다.
+         잃은 동안은 캔버스를 숨기고(플레이트 + 2D 말 레이어는 그대로), 복구되면 다시 쓴다. */
+      const glc = this.renderer.getContext();
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        this.glLost = true;
+        canvas.classList.add('gl-lost');
+      });
+      canvas.addEventListener('webglcontextrestored', () => {
+        this.glLost = false;
+        canvas.classList.remove('gl-lost');
+      });
+      if (glc && glc.isContextLost && glc.isContextLost()){ this.glLost = true; canvas.classList.add('gl-lost'); }
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.0;
+      this.renderer.debug.checkShaderErrors = false;
+
+      this.scene = new THREE.Scene();
+      this.buildLights();
+      this.buildDust();
+      this.buildConfetti();
+
+      /* v12b 실사 스프라이트 레이어(2D) — 플레이트 위, 먼지·종이 조각 아래
+         v12f: DPR 대응. 백킹 스토어 = 스테이지 px × (devicePixelRatio × 스테이지 배율). */
+      this.hsp = document.createElement('canvas');
+      this.hsp.id = 'hsp';
+      this.hsp.width = STAGE.w;
+      this.hsp.height = STAGE.h;
+      this.hsp.style.cssText = 'position:absolute;inset:0;width:1920px;height:1080px;pointer-events:none;z-index:2;display:block';
+      this.hsp.setAttribute('aria-hidden', 'true');
+      if (this.stageEl && canvas && canvas.parentNode === this.stageEl){
+        this.stageEl.insertBefore(this.hsp, canvas);
+      } else if (this.stageEl){
+        this.stageEl.appendChild(this.hsp);
+      }
+      this.hctx = this.hsp.getContext('2d');
+      this.hctx.imageSmoothingEnabled = true;
+      this.hctx.imageSmoothingQuality = 'high';
+      this.buildSand();
+      this.applySpriteRes(this.spriteResTarget(), true);
+      this.glReady = true;
+      if (this._envArgs) { try{ this.applyEnvironment(this._envArgs); }catch(e){} }
+      this.applyHorseTone();
+      this.resize();
+      return true;
+    }catch(e){
+      this.glFailed = true;
+      if (this.canvas && this.canvas.classList) this.canvas.classList.add('off');
+      return false;
+    }
   }
 
   /* 말 스프라이트 시간대 톤 — 내부 시설 플레이트(코스·마구간)는 한 장뿐이라
@@ -305,6 +336,7 @@ export class HybridScene {
   }
 
   applySpriteRes(target, force = false){
+    if (!this.hsp) return this.sres;
     const res = Math.round(Math.max(1, Math.min(2, target)) * 100) / 100;
     this.sresTarget = Math.round(Math.max(1, Math.min(2, this.spriteResTarget())) * 100) / 100;
     if (!force && Math.abs(res - this.sres) < 0.08) return this.sres;
@@ -324,7 +356,7 @@ export class HybridScene {
   /* 프레임 시간이 길어지면(소프트웨어 GPU·저사양) 해상도를 한 단계 낮춘다.
      dt 는 0.06 으로 클램프돼 있어 실제 지연을 반영하지 못하므로 실측 시간을 쓴다. */
   adaptSpriteRes(dt){
-    if (!(dt > 0)) return;
+    if (!this.glReady || !(dt > 0)) return;
     const t = (typeof performance !== 'undefined' ? performance.now() : 0) / 1000;
     const raw = this._lastT ? Math.min(0.5, Math.max(0.001, t - this._lastT)) : 0.016;
     this._lastT = t;
@@ -377,7 +409,7 @@ export class HybridScene {
   }
 
   updateSand(dt){
-    if (!this.sand) return;
+    if (!this.sand || !this.hctx) return;
     let box = null;
     for (const p of this.sand){
       if (p.life <= 0) continue;
@@ -411,8 +443,8 @@ export class HybridScene {
 
   /* ── 초기화 ── */
   async init(){
-    this.buildDust();
-    this.buildConfetti();
+    /* v15: 첫 화면은 정적 L0 — GL 캔버스는 만들어지기 전까지 보이지 않는다(경마장에서 켠다). */
+    this.canvas.classList.add('off');
     this.labels = this.buildLabels();
     this.buildFacilityBar();
     shadowImage();
@@ -562,6 +594,8 @@ export class HybridScene {
 
   /* ── 시간대·조명 ── */
   applyEnvironment({ phase = null, hour = null, code = 0, precip = 0, cloud = 30, temp = 8, now = new Date() } = {}){
+    /* v15: 메인 L0 에서는 GL 이 없다 — 마지막 값을 기억해 두었다가 ensureGL() 직후 다시 적용한다 */
+    this._envArgs = { phase, hour, code, precip, cloud, temp, now };
     const E = computeEnvironment({ date: now, hour, phase, cloud, code, precip });
     /* 노을 창을 실제 일몰 전후(태양고도 +10° ~ -6°)로 넓힌다 — 17:20~17:40도 golden */
     const tod = (E.nightness > 0.80 || E.sunAlt < -6) ? 'night'
@@ -581,26 +615,28 @@ export class HybridScene {
     }[tod];
     this.todPreset = P;
     const dim = E.rain ? 0.75 : E.snow ? 0.85 : 1;
-    this.sun.color.setHex(P.sunCol);
-    this.sun.intensity = P.sun * dim * 0.34;
-    this.hemi.color.setHex(P.sky);
-    this.hemi.groundColor.setHex(P.gnd);
-    this.hemi.intensity = P.hemi * dim * 0.40;
-    this.renderer.toneMappingExposure = P.exp * 0.95;
-    if (this.shadowMesh) this.shadowMesh.material.opacity = P.sh * 1.15;
-    if (!this._envTex || this._envTod !== tod){
-      try{
-        this.scene.environment?.dispose?.();
-        this.scene.environment = envTexture(this.renderer, '#' + new THREE.Color(P.sky).getHexString(),
-          '#' + new THREE.Color(P.sky).lerp(new THREE.Color(P.gnd), 0.6).getHexString(), '#' + new THREE.Color(P.gnd).getHexString());
-        this._envTod = tod; this._envTex = true;
-      }catch(e){}
+    if (this.glReady){
+      this.sun.color.setHex(P.sunCol);
+      this.sun.intensity = P.sun * dim * 0.34;
+      this.hemi.color.setHex(P.sky);
+      this.hemi.groundColor.setHex(P.gnd);
+      this.hemi.intensity = P.hemi * dim * 0.40;
+      this.renderer.toneMappingExposure = P.exp * 0.95;
+      if (this.shadowMesh) this.shadowMesh.material.opacity = P.sh * 1.15;
+      if (!this._envTex || this._envTod !== tod){
+        try{
+          this.scene.environment?.dispose?.();
+          this.scene.environment = envTexture(this.renderer, '#' + new THREE.Color(P.sky).getHexString(),
+            '#' + new THREE.Color(P.sky).lerp(new THREE.Color(P.gnd), 0.6).getHexString(), '#' + new THREE.Color(P.gnd).getHexString());
+          this._envTod = tod; this._envTex = true;
+        }catch(e){}
+      }
     }
     Object.values(this.racers).forEach(r => {
       (r.meshes || []).forEach(m => { if (m.material) m.material.envMapIntensity = P.env; });
       (r.tackMeshes || []).forEach(m => { if (m.material) m.material.envMapIntensity = P.env * 0.6; });
     });
-    this.dustMat.color.setHex(tod === 'night' ? 0x7a7062 : 0xe8d8bb);
+    if (this.dustMat) this.dustMat.color.setHex(tod === 'night' ? 0x7a7062 : 0xe8d8bb);
     document.body.classList.toggle('is-night', tod === 'night');
     document.body.classList.toggle('tod-day', tod === 'day');
     document.body.classList.toggle('tod-golden', tod === 'golden');
@@ -615,6 +651,8 @@ export class HybridScene {
     this.tod = tod;
     /* 클래스와 인라인 opacity 를 함께 맞춘다(이전에는 golden 에 .on 이 고정돼 있었다) */
     Object.entries(this.plateEls).forEach(([k, el]) => {
+      /* v15: 지금 시간대 이미지의 src 를 그때 건다(첫 화면에는 한 장만 받는다) */
+      if (k === tod && !el.getAttribute('src') && el.dataset && el.dataset.src) el.src = el.dataset.src;
       el.classList.toggle('on', k === tod);
       el.style.opacity = k === tod ? '1' : '0';
     });
@@ -661,24 +699,34 @@ export class HybridScene {
       }
       this.backdrop(VIEWS[key].plate);
       this.mainPlatesEl && this.mainPlatesEl.classList.add('dim');
-      this.canvas.classList.toggle('off', !(key === 'course' && COURSE_PATH.length));
+      /* v15: 말 주행이 있는 경마장 상세에서만 3D 엔진을 세운다(그 전까지 0). */
+      if (key === 'course' && COURSE_PATH.length) this.ensureGL();
+      this.canvas.classList.toggle('off', !(key === 'course' && COURSE_PATH.length && this.glReady));
       this.canvas.classList.toggle('gl-lost', this.glLost);
       Object.values(this.racers).forEach(r => { r.visible = false; r.group.visible = false; });
-      this.dust.visible = true;
+      if (this.dust) this.dust.visible = true;
       this.labelsEl.style.opacity = '0';
       this.hitsEl.style.opacity = (key === 'course' && COURSE_PATH.length) ? '1' : '0';
       this.renderInterior(key);
+      /* 코스만 rAF 루프를 켠다. 마구간·운영본부·클럽하우스·관리센터·기록실은 DOM 화면이다. */
+      if (key === 'course' && this.glReady) this.resume();
+      else { this.pause(); this.clearSpriteLayer(); }
     } else {
       if (ip) ip.classList.remove('on');
       this.mainPlatesEl && this.mainPlatesEl.classList.remove('dim');
-      this.canvas.classList.remove('off');
+      /* v15: 메인은 정적 히어로 이미지 — GL 캔버스는 내려 둔다(들어오면 지운다). */
+      this.canvas.classList.add('off');
       this.clearInterior();
       this.zoom = 1; this.panX = 0; this.panY = 0;
-      this.layoutHorses(true);
+      /* v15: L0 은 정적 이미지 — 말을 배치하지 않는다(이름표 히트박스도 뜨지 않게). */
+      Object.values(this.racers).forEach(r => { r.visible = false; r.group.visible = false; });
       this.applyTransform(true);
       this.labelsEl.style.opacity = '1';
       this.hitsEl.style.opacity = '1';
-      this.dust.visible = true;
+      if (this.dust) this.dust.visible = true;
+      /* 정적 L0 — 루프를 멈추고 스프라이트 레이어를 비운다(히어로 이미지의 말과 겹치지 않게) */
+      this.pause();
+      this.clearSpriteLayer();
     }
     this.applyHorseTone();
     this.resize();
@@ -701,17 +749,29 @@ export class HybridScene {
     const r = this.racers[key];
     if (!r) return;
     if (this.view === 'course') { /* 근경 컷에서는 그대로 따라간다 */ }
-    if (this.view !== 'main' && this.view !== 'course') this.setView('main', { instant: true });
-    if (this.view === 'main'){
-      this.follow = { key };
-      this.zoomTo(2.35, r.u, r.v, this.reducedMotion ? 0 : 900);
-    } else {
-      this.follow = { key };
+    /* v15: 메인 L0 은 정적 이미지다 — 말 카드를 열어도 카메라를 확대·추적하지 않는다
+       (상시 말 애니메이션·줌 트윈 제거). 따라가기는 followCharacter 가 경마장으로 넘겨 받는다. */
+    if (this.view === 'main'){ this.follow = null; return false; }
+    /* 시설(마구간·운영본부·클럽하우스)에서 카드를 열면 L0 로 돌아오되, L0 는 줌·추적하지 않는다. */
+    if (this.view !== 'course'){
+      this.setView('main', { instant: true });
+      return false;
     }
+    this.follow = { key };
     setTimeout(() => r.playNod(), this.reducedMotion ? 0 : 900);
   }
 
-  followCharacter(key){ this.focusCharacter(key); }
+  /* 따라가기 — 메인 정적 화면에서는 **경마장 상세로 넘어가** 그 말을 따라간다(요청한 동작만 3D 로딩). */
+  followCharacter(key){
+    if (!this.racers[key]) return false;
+    if (this.view === 'main'){
+      this.setView('course');
+      this.follow = { key };
+      this.setSelected(key);
+      return true;
+    }
+    return this.focusCharacter(key);
+  }
 
   zoomTo(z, u, v, dur = 600){
     const gen = this._zoomGen = (this._zoomGen || 0) + 1;
@@ -752,7 +812,7 @@ export class HybridScene {
 
   celebrate(key){
     const r = this.racers[key];
-    if (!r || !r.visible) return false;
+    if (!this.glReady || !this._loop || !r || !r.visible) return false;
     r.rearT = 0;
     this.burst(r.u, r.v, r.id.primary || '#F2B705', 26);
     for (let i = 0; i < 6; i++) this.spawnDust(r.u, r.v, 1.6);
@@ -1287,6 +1347,7 @@ export class HybridScene {
   }
 
   updateDust(dt){
+    if (!this.dust) return;
     const arr = this.dust.geometry.attributes.position.array;
     let any = false;
     this.dustP.forEach((p, idx) => {
@@ -1303,6 +1364,7 @@ export class HybridScene {
   }
 
   burst(u, v, color, n = 24){
+    if (!this.confetti) return;
     const arr = this.confetti.geometry.attributes.position.array;
     const col = this.confetti.geometry.attributes.color.array;
     const c = new THREE.Color(color);
@@ -1319,7 +1381,7 @@ export class HybridScene {
   }
 
   updateConfetti(dt){
-    if (this.confT > 1.6) return;
+    if (!this.confetti || this.confT > 1.6) return;
     this.confT += dt;
     const arr = this.confetti.geometry.attributes.position.array;
     for (let i = 0; i < arr.length; i += 3){
@@ -1355,7 +1417,7 @@ export class HybridScene {
     else y = clamp(y, vh - STAGE.h * this.s - drawerH, 0);
     /* 화면에 실제로 그려지는 크기만큼만 렌더한다(소프트웨어 GPU·모바일 부담 절감) */
     const wantPR = Math.min(this.isMobile ? 1.25 : 1.5, Math.max(0.5, (window.devicePixelRatio || 1) * this.s));
-    if (!this._pr || Math.abs(wantPR - this._pr) > 0.12){
+    if (this.renderer && (!this._pr || Math.abs(wantPR - this._pr) > 0.12)){
       this._pr = wantPR;
       this.renderer.setPixelRatio(wantPR);
       this.renderer.setSize(STAGE.w, STAGE.h, false);
@@ -1406,7 +1468,7 @@ export class HybridScene {
     this.s0 = p.s0;
     this.s = p.s;
     const wantPR = Math.min(this.isMobile ? 1.25 : 1.5, Math.max(0.5, (window.devicePixelRatio || 1) * p.s));
-    if (!this._pr || Math.abs(wantPR - this._pr) > 0.12){
+    if (this.renderer && (!this._pr || Math.abs(wantPR - this._pr) > 0.12)){
       this._pr = wantPR;
       this.renderer.setPixelRatio(wantPR);
       this.renderer.setSize(STAGE.w, STAGE.h, false);
@@ -1636,7 +1698,7 @@ export class HybridScene {
     const px = cx != null ? cx : window.innerWidth / 2;
     const py = cy != null ? cy : window.innerHeight / 2;
     const u = (px - t.x) / t.s, v = (py - t.y) / t.s;
-    this.zoom = clamp(z, 1, 3.4);
+    this.zoom = clamp(z, 1, this.view === 'main' ? 2.2 : 3.4);   /* 정적 L0 은 원본 해상도만큼만 */
     if (this.zoom <= 1.001){
       this.zoom = 1; this.panX = 0; this.panY = 0;
       this.follow = null;
@@ -1655,16 +1717,30 @@ export class HybridScene {
 
   resize(){
     /* 캔버스는 항상 1920×1080 해상도로 그리고 CSS 로 스테이지에 맞춘다 */
-    this.renderer.setSize(STAGE.w, STAGE.h, false);
+    if (this.renderer) this.renderer.setSize(STAGE.w, STAGE.h, false);
     this.canvas.style.width = STAGE.w + 'px';
     this.canvas.style.height = STAGE.h + 'px';
     this.applyTransform(true);
   }
 
+  /* v15: start() 는 더 이상 상시 루프를 켜지 않는다.
+     메인 L0 는 정적 이미지라 한 번만 자리(라벨·히트박스)를 잡고 끝난다.
+     경마장 상세로 들어가면 setView 가 ensureGL()+resume() 으로 루프를 켠다. */
   start(){
     if (this._started) return;
     this._started = true;
+    this.applyTransform(true);
+    this.updateLabelPositions();
+    this.updateHits();
+    if (this.view !== 'main') this.resume();
+  }
+
+  /* rAF 루프 — 켜져 있을 때만 돈다(경마장 상세). */
+  resume(){
+    if (this._loop) return true;
+    if (!this.glReady && !this.ensureGL()) return false;
     const loop = () => {
+      if (!this._loop) return;
       this.raf = requestAnimationFrame(loop);
       if (document.hidden) return;
       const raw = this.clock.getDelta();
@@ -1675,7 +1751,24 @@ export class HybridScene {
       const dt = Math.min(0.06, raw);
       this.update(dt, performance.now(), Math.min(0.5, raw));
     };
+    this._loop = true;
+    this.clock.getDelta();
     loop();
+    return true;
+  }
+
+  pause(){
+    this._loop = false;
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+  }
+
+  /* 스프라이트 레이어(hsp) 비우기 — 정적 L0 로 돌아올 때 마지막 코스 프레임이 남지 않게 */
+  clearSpriteLayer(){
+    if (!this.hctx) return;
+    this.hctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.hctx.clearRect(0, 0, this.hsp.width, this.hsp.height);
+    this._box = null; this._sandBox = null; this._sandBoxPrev = null;
   }
 
   /* ── 상태(검증용) ── */
@@ -1693,11 +1786,13 @@ export class HybridScene {
         angleSrc: (r.imgFor() || {}).src ? r.imgFor().src.split('/').pop() : null
       }])),
       labels: this.labels.length,
-      drawCalls: this.renderer.info.render.calls,
-      triangles: this.renderer.info.render.triangles,
-      canvas: [this.renderer.domElement.width, this.renderer.domElement.height],
+      gl: this.glReady, loop: this._loop,
+      drawCalls: this.renderer ? this.renderer.info.render.calls : null,
+      triangles: this.renderer ? this.renderer.info.render.triangles : null,
+      canvas: this.renderer ? [this.renderer.domElement.width, this.renderer.domElement.height] : null,
       sprite: { sres: +this.sres.toFixed(2), target: +this.sresTarget.toFixed(2),
-        dpr: +(window.devicePixelRatio || 1).toFixed(2), backing: [this.hsp.width, this.hsp.height],
+        dpr: +(window.devicePixelRatio || 1).toFixed(2),
+        backing: this.hsp ? [this.hsp.width, this.hsp.height] : null,
         sand: (this.sand || []).reduce((n, p) => n + (p.life > 0 ? 1 : 0), 0) }
     };
   }
@@ -1706,7 +1801,8 @@ export class HybridScene {
   sheetDebug(){
     const s = sheetInfo();
     return { ...s, sres: +this.sres.toFixed(2), sresTarget: +this.sresTarget.toFixed(2),
-      dpr: +(window.devicePixelRatio || 1).toFixed(2), backing: [this.hsp.width, this.hsp.height] };
+      dpr: +(window.devicePixelRatio || 1).toFixed(2), gl: this.glReady,
+      backing: this.hsp ? [this.hsp.width, this.hsp.height] : null };
   }
 
   facilityFraming(){

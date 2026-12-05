@@ -4,14 +4,14 @@
    — 비서 8인(v14: 닷·궁디 포함)도 명단(D.CHARS)에서 그대로 들어온다.
    로그인 게이트·데모 모드·실시간 데이터 계약은 v11 그대로 유지한다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=14';
-import { HybridScene } from './park-hybrid.js?v=14';
-import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=14';
-import { ParkUI } from './park-ui.js?v=14';
+import * as D from './park-data.js?v=15';
+import { HybridScene } from './park-hybrid.js?v=15';
+import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=15';
+import { ParkUI } from './park-ui.js?v=15';
 import { laneOffsets, courseLaneOffsets, STABLE_STALLS, stableOnFor, COURSE_TUNE, COURSE_FORMATION,
-  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=14';
+  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=15';
 
-const APP_VER = '14';
+const APP_VER = '15';
 const qs = new URLSearchParams(location.search);
 const DEMO = qs.get('demo') === '1';
 const TOD = qs.get('tod') || 'auto';
@@ -26,25 +26,38 @@ const els = {
   backdrop: $('backdrop'), mainPlates: $('mainPlates'), interiorPlate: $('interiorPlate')
 };
 
-/* ── 플레이트 3장 준비 (낮·노을·밤 크로스페이드) ── */
+/* ── 히어로 플레이트 3장 (낮·노을·밤 크로스페이드) ────────────────────────
+   v15 경량화: 메인 L0 는 3D 대신 **달리는 말 1~2마리가 들어간 정적 이미지**를 쓴다.
+   (합성: tools/bake_hero_v15.py — v13 공식 시트 프레임을 항공 플레이트에 얹었다.)
+   · 지금 시간대 한 장만 먼저 받고, 나머지 두 장은 첫 화면이 뜬 뒤 유휴 시간에 받는다.
+   · 이미지 1장 약 240~330KB — 예전 상시 3D(말 시트 170MB대)와 비교할 수 없는 무게다. */
 const PLATES = {
-  day: 'assets/plates/overview-day.webp',
-  golden: 'assets/plates/overview-golden.webp',
-  night: 'assets/plates/overview-night.webp'
+  day: 'assets/plates/hero-day.webp',
+  golden: 'assets/plates/hero-golden.webp',
+  night: 'assets/plates/hero-night.webp'
 };
 const plateEls = {};
 Object.entries(PLATES).forEach(([k, src]) => {
   const img = document.createElement('img');
   img.className = 'plate';
   img.dataset.tod = k;
+  img.dataset.src = src;       /* 실제 src 는 setPlate 가 그 시간대에 걸어 준다 */
   img.alt = '';
   img.decoding = 'async';
-  img.src = src;
   els.mainPlates.appendChild(img);
   plateEls[k] = img;
 });
 plateEls.golden.classList.add('on');
 els.backdrop.style.backgroundImage = "url('assets/plates/blur-golden.webp')";
+/* 나머지 시간대 플레이트는 첫 그림 뒤에 한 장씩만 미리 받아 둔다 */
+function preloadOtherPlates(){
+  const rest = Object.entries(plateEls).filter(([, el]) => !el.getAttribute('src'));
+  if (!rest.length) return;
+  const el = rest[0][1];
+  el.addEventListener('load', () => setTimeout(preloadOtherPlates, 400), { once: true });
+  el.addEventListener('error', () => setTimeout(preloadOtherPlates, 900), { once: true });
+  el.src = el.dataset.src;
+}
 
 /* ── 씬 ── */
 const scene = new HybridScene($('park'), {
@@ -58,7 +71,14 @@ scene.ivStageEl = $('ivstage');
 await scene.init();
 scene.setDataHook(() => ({ chars: D.deriveCharacters(), tasks: D.taskView(), messages: D.messagesView(), handoffs: D.handoffsList() }));
 scene.addCharacters(D.CHARS);
-scene.start();
+scene.start();          /* v15: 상시 루프 없음 — 정적 L0 자리(라벨·히트박스)만 한 번 잡는다 */
+const bootPlate = plateEls[scene.tod] || plateEls.golden;
+/* 다른 시간대 2장은 첫 화면 정착 뒤(20초)에 한 장씩 받는다 — 첫 진입 전송량을 지키면서
+   시간대 크로스페이드도 미리 준비한다. */
+const kickPreload = () => setTimeout(() => (window.requestIdleCallback || ((f) => setTimeout(f, 200)))(preloadOtherPlates, { timeout: 6000 }), 20000);
+if (bootPlate && bootPlate.complete && bootPlate.naturalWidth) kickPreload();
+else if (bootPlate) bootPlate.addEventListener('load', kickPreload, { once: true });
+else kickPreload();
 
 const initialView = qs.get('view');
 if (initialView && initialView !== 'main') scene.setView(initialView, { instant: true });
@@ -383,6 +403,11 @@ setInterval(() => {
 /* ── 검증·디버그용 읽기 전용 핸들 ── */
 window.__park = {
   version: APP_VER,
+  /* v15: 첫 화면(L0 정적) 준비 완료 — 테스트 대기 조건.
+     frames 는 경마장 상세에서만 증가한다(상시 루프 제거). */
+  ready: true,
+  /* v15 경량화 진단 — 3D 엔진이 언제 세워졌는지 */
+  gl: () => ({ ready: !!scene.glReady, loop: !!scene._loop, failed: !!scene.glFailed, frames: scene.frames }),
   scene, ui, data: D,
   view: key => scene.setView(key),
   labels: () => Object.fromEntries(scene.labels.map(l => [l.key, l.text])),
