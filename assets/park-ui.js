@@ -14,9 +14,9 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=17';
-import { portraitFile } from './park12-horse.js?v=17';
-import * as CL from './collab.js?v=17';
+import * as D from './park-data.js?v=18';
+import { portraitFile } from './park12-horse.js?v=18';
+import * as CL from './collab.js?v=18';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
@@ -286,6 +286,8 @@ export class ParkUI {
     clearTimeout(this._charTimer);
     this.closeReceipt();
     if (key !== 'club') this.replyTo = null;   /* 답장 인용은 회의실에서만 */
+    /* v17(6순위): 회의실 메시지는 이 화면을 열 때만 구독한다(첫 화면 전송량 0B). */
+    if (key === 'club' && D.watchMessages) D.watchMessages();
     this.view = { type: 'facility', key };
     this.scene.follow = null;
     this.scene.facilityView(key);
@@ -581,7 +583,7 @@ export class ParkUI {
         <textarea name="text" rows="2" placeholder="@전체 새 지시를 입력하세요 · 사진은 Ctrl+V" data-compose>${esc(draft)}</textarea>
         <p class="atthint">${ATT_HINT}</p>
       </form>
-      <div class="p-sec"><span>업무 현황 <em style="font-style:normal;font-size:9.5px;opacity:.55;margin-left:4px">(완료 제외)</em></span><i>${list.length}건</i></div>
+      <div class="p-sec"><span>업무 현황 <em style="font-style:normal;font-size:9.5px;opacity:.55;margin-left:4px">(완료 제외)</em></span><i>${list.length} / ${D.taskView().length}건</i></div>
       <div class="tools">
         <div class="chips">
           ${this.filterChip('open', '진행·확인')}${this.filterChip('진행중', '진행')}${this.filterChip('대기', '대기')}${this.filterChip('완료', '완료')}${this.filterChip('all', '전체')}
@@ -784,9 +786,11 @@ export class ParkUI {
     const all = D.messagesView();
     this._msgById = new Map(all.map(m => [m.id, m]));
     const msgs = all.slice(-Math.max(60, this.msgLimit));
+    const win = D.messageWindow ? D.messageWindow() : null;
     this.bodyEl.innerHTML = `
       ${CL.collabStripHtml()}
       <p class="p-desc">회의실입니다. 아래에서 호출할 비서를 고르면 본문에 <b>@전체</b> 또는 <b>@이름</b>이 들어갑니다. 사진은 Ctrl+V로 붙여넣고, 메시지의 ‘답장’으로 원문을 인용할 수 있습니다.</p>
+      ${win && win.hasMore ? `<div class="morewrap"><button type="button" class="moremsgs" data-more-msgs>이전 메시지 더 보기 <em>(최근 ${win.loaded}건 표시 중)</em></button></div>` : ''}
       <div class="chat">${msgs.map(m => this.msgRow(m)).join('') || '<div class="empty">아직 메시지가 없습니다.</div>'}</div>
       <form class="compose chat-compose" data-form="chat">
         ${this.replyBar()}
@@ -905,9 +909,10 @@ export class ParkUI {
 
   /* ── 이벤트 ── */
   onClick(e){
-    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close],[data-collab-task]');
+    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-receipt],[data-receipt-close],[data-collab-task],[data-more-msgs]');
     if (!t) return;
     const d = t.dataset;
+    if (d.moreMsgs !== undefined){ const n = D.loadMoreMessages ? D.loadMoreMessages() : 0; if (n) this.toast(`최근 ${n}건 창까지 불러옵니다`); return; }
     if (d.cstrip){ this.switchChar(d.cstrip); return; }
     if (d.mentionToggle){ this.toggleMention(d.mentionToggle); return; }
     if (d.receipt){ this.openReceipt(d.receipt); return; }
@@ -1086,19 +1091,30 @@ export class ParkUI {
       const srcH = img.naturalHeight || img.height || 1;
       let scale = Math.min(1, ATT_IMG_MAXPX / Math.max(srcW, srcH));
       let q = 0.82, dataUrl = '';
+      /* v17(6순위): WebP 를 먼저 시도한다 — 같은 화질에서 JPEG 대비 30~60% 작다.
+         브라우저가 WebP 인코딩을 지원하지 않으면 toDataURL 이 PNG 를 돌려주므로 그때만 JPEG 로 돌아간다. */
+      const webpOk = (() => {
+        try{ const c = document.createElement('canvas'); c.width = c.height = 2; return c.toDataURL('image/webp', 0.8).startsWith('data:image/webp'); }
+        catch(e){ return false; }
+      })();
+      const mime = webpOk ? 'image/webp' : 'image/jpeg';
+      const ext = webpOk ? '.webp' : '.jpg';
       for (let i = 0; i < 6; i++){
         const cv = document.createElement('canvas');
         cv.width = Math.max(1, Math.round(srcW * scale));
         cv.height = Math.max(1, Math.round(srcH * scale));
         const g = cv.getContext('2d');
-        g.fillStyle = '#fff';
-        g.fillRect(0, 0, cv.width, cv.height);
+        if (!webpOk){ g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); }
         g.drawImage(img, 0, 0, cv.width, cv.height);
-        dataUrl = cv.toDataURL('image/jpeg', q);
+        dataUrl = cv.toDataURL(mime, q);
+        if (!dataUrl.startsWith('data:' + mime)){   /* 인코딩 미지원 → 다음 반복부터 JPEG */
+          dataUrl = cv.toDataURL('image/jpeg', q);
+        }
         const bytes = dataUrlBytes(dataUrl);
         if (bytes <= maxBytes){
           const base = String(file.name || '붙여넣은사진').replace(/\.[^.]+$/, '');
-          return { name: base + '.jpg', type: 'image/jpeg', size: bytes, dataUrl };
+          const type = dataUrl.slice(5, dataUrl.indexOf(';'));
+          return { name: base + (type === 'image/webp' ? '.webp' : '.jpg'), type, size: bytes, dataUrl };
         }
         q = Math.max(0.4, q - 0.12);
         scale *= 0.86;
@@ -1167,7 +1183,16 @@ export class ParkUI {
   jumpToMessage(id){
     const all = D.messagesView();
     const idx = all.findIndex(m => m.id === id);
-    if (idx < 0){ this.toast('원문 메시지를 찾을 수 없습니다'); return; }
+    if (idx < 0){
+      /* v17: 구독 창(기본 30건) 밖의 원문 — 한 페이지 더 받아 온 뒤 다시 눌러 달라고 안내한다. */
+      if (D.hasMoreMessages && D.hasMoreMessages()){
+        D.loadMoreMessages();
+        this.toast('이전 메시지를 불러오는 중입니다. 잠시 뒤 원문을 다시 눌러 주세요');
+        return;
+      }
+      this.toast('원문 메시지를 찾을 수 없습니다');
+      return;
+    }
     const need = all.length - idx + 4;
     if (need > this.msgLimit){
       this.msgLimit = Math.min(all.length, need);

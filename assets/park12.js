@@ -4,15 +4,16 @@
    — 비서 8인(v14: 닷·궁디 포함)도 명단(D.CHARS)에서 그대로 들어온다.
    로그인 게이트·데모 모드·실시간 데이터 계약은 v11 그대로 유지한다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=17';
-import { HybridScene } from './park-hybrid.js?v=17';
-import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=17';
-import { ParkUI } from './park-ui.js?v=17';
-import { BlogPrepView } from './blog-prep-view.js?v=17';
+import * as D from './park-data.js?v=18';
+import { HybridScene } from './park-hybrid.js?v=18';
+import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=18';
+import { ParkUI } from './park-ui.js?v=18';
+import * as CL from './collab.js?v=18';
+import { BlogPrepView } from './blog-prep-view.js?v=18';
 import { laneOffsets, courseLaneOffsets, STABLE_STALLS, stableOnFor, COURSE_TUNE, COURSE_FORMATION,
-  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=17';
+  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=18';
 
-const APP_VER = '17';
+const APP_VER = '18';
 const qs = new URLSearchParams(location.search);
 const DEMO = qs.get('demo') === '1';
 const TOD = qs.get('tod') || 'auto';
@@ -70,7 +71,9 @@ scene.mainPlatesEl = els.mainPlates;
 scene.interiorPlateEl = els.interiorPlate;
 scene.ivStageEl = $('ivstage');
 await scene.init();
-scene.setDataHook(() => ({ chars: D.deriveCharacters(), tasks: D.taskView(), messages: D.messagesView(), handoffs: D.handoffsList() }));
+/* v17-QA P2-A: 운영본부 하단 LIVE 바와 상단 건수가 같은 출처를 쓰도록 hq 카운트를 넘긴다.
+   상단(.cl-counters)은 협업 스레드 상태(taskState) 기준 — LIVE 바도 같은 값을 쓴다. */
+scene.setDataHook(() => ({ chars: D.deriveCharacters(), tasks: D.taskView(), messages: D.messagesView(), handoffs: D.handoffsList(), hq: CL.hqCounts() }));
 scene.addCharacters(D.CHARS);
 scene.start();          /* v15: 상시 루프 없음 — 정적 L0 자리(라벨·히트박스)만 한 번 잡는다 */
 const bootPlate = plateEls[scene.tod] || plateEls.golden;

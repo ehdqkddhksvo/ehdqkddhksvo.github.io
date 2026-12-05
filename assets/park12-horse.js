@@ -313,7 +313,9 @@ export function imageLoadStats(){
 export function sheetFile(key, angle){
   const id = HORSE_ID[key] || HORSE_ID.popo;
   const a = ANGLES.includes(angle) ? angle : 'side';
-  return `assets/v13-horses/sheets/${id}_${a}.png`;
+  /* Issue #6 6순위 — 시트를 WebP 무손실로 바꿨다(204.9MB → 141.3MB, 픽셀·알파 동일).
+     파일 이름만 같고 내용은 무손실 WebP — 경로는 `sheets/{id}_{angle}.webp`. */
+  return `assets/v13-horses/sheets/${id}_${a}.webp`;
 }
 
 /** 마구간 정지 전신 (idle/{id}_idle.png) — 애니메이션 없이 1장 */
@@ -326,7 +328,7 @@ export function idleHeadFile(key){ return `assets/v13-horses/idle-head/${HORSE_I
 /* v13f 마구간 빼꼼 — idle 원본과 **같은 1024² 좌표계**에서 등·엉덩이만 지운 컷아웃.
    문 위로 목과 얼굴만 나오고 몸통은 문 뒤(마방 안쪽 그늘)로 들어간다(대표 피드백
    "너무 이미지 잘라붙여넣은 것 같다"). tools/make_stable_peek.py 가 굽는다. */
-export function peekFile(key){ return `assets/v13-horses/peek/${HORSE_ID[key] || HORSE_ID.popo}_peek.webp?v=17`; }
+export function peekFile(key){ return `assets/v13-horses/peek/${HORSE_ID[key] || HORSE_ID.popo}_peek.webp?v=18`; }
 
 /** 초상화 — front=false 3/4(클럽하우스·운영본부·프로필), front=true 정면(상세 카드) */
 export function portraitFile(key, front = false){

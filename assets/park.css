@@ -203,6 +203,12 @@ body.drawer-open #overviewBtn{right:448px}
 
 /* ── 회의실 ── */
 .chat{display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 330px);overflow-y:auto;padding-right:2px}
+/* v17(6순위) — 메시지 구독 창(기본 30건) 밖의 이전 대화를 한 페이지씩 더 받는 버튼 */
+.morewrap{display:flex;justify-content:center;margin:8px 0 2px}
+.moremsgs{padding:7px 14px;border-radius:999px;border:1px solid rgba(169,133,79,.34);background:rgba(169,133,79,.08);
+  color:#7a5c2e;font:600 11px/1 var(--font);cursor:pointer}
+.moremsgs em{font-style:normal;font-weight:400;opacity:.7;margin-left:4px}
+.moremsgs:hover{background:rgba(169,133,79,.14)}
 .msg{position:relative;padding:9px 11px;border-radius:12px;background:#fff;border:1px solid rgba(29,36,42,.07)}
 .msg.mine{background:#fbf7ee;border-color:rgba(169,133,79,.22)}
 .msg.sys{background:rgba(29,36,42,.04);border-style:dashed;color:#6d777e}

@@ -136,8 +136,12 @@ body.is-night #stageShade{background:linear-gradient(180deg,rgba(2,5,12,.44) 0%,
 .ivtag .cpill{display:inline-flex; align-items:center; gap:5px; margin:0 4px; padding:2px 8px 2px 3px; border-radius:999px; color:#fff; font-weight:700}
 .ivtag .cpill img{width:18px; height:18px; border-radius:50%; object-fit:cover; object-position:50% 24%; border:1px solid rgba(255,255,255,.4)}
 
-/* 경마장: 리더보드 */
-.ivcard.lb{left:22px; top:88px; width:308px}
+/* 경마장: 리더보드 */.ivcard.lb{left:22px; top:88px; width:308px}
+/* v17-QA P1-B — 모바일 '말 따라가기': 말을 드로어 위 띠로 올리면 RACE BOARD 카드가 그 자리를
+   덮는다(카드가 100~353px, 드로어는 287px부터). 따라가는 동안만 보드를 접어 말이 보이게 한다.
+   데스크톱(id 넓이 >860px)·드로어가 닫힌 상태에는 영향이 없다. */
+body.follow-lb-off #iview .ivcard.lb{opacity:0; transform:translateY(-6px); pointer-events:none; transition:opacity .22s ease, transform .22s ease}
+#iview .ivcard.lb{transition:opacity .22s ease, transform .22s ease}
 .lrow12{display:flex; align-items:center; gap:8px; padding:5px 0; border-bottom:1px solid rgba(255,255,255,.06)}
 .lrow12:last-child{border-bottom:0}
 .lrow12 .no{flex:none; width:17px; height:17px; border-radius:5px; display:grid; place-items:center; font:700 9.5px/1 var(--font); color:#fff}

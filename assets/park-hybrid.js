@@ -8,11 +8,11 @@
      말의 위치·크기·방향은 플레이트에서 측정한 트랙 경로(TRACK_PATH)를 따른다.
    ───────────────────────────────────────────────────────────── */
 import * as THREE from 'three';
-import { computeEnvironment } from './park-sky.js?v=17';
+import { computeEnvironment } from './park-sky.js?v=18';
 import { HorseSprite, RES as SPRITE_RES, shadowImage, HORSE_H_M, sheetInfo,
   headingAngle2D, spriteWidth, frameCount as horseFrameCount, portraitFile,
   pickHorseAngle, prefetchHorseAngle, clearPrefetch, markFirstPaint
-} from './park12-horse.js?v=17';
+} from './park12-horse.js?v=18';
 import {
   STAGE, TRACK_PATH, HORSE_IDENTITY, HORSE_FALLBACK, LANES, LABEL_ANCHORS, laneOffsets,
   VIEWS, VIEW_FOCUS, HORSE_SCALE_K, LAP_SECONDS, SHADOW_LEN, COURSE_PATH,
@@ -21,7 +21,7 @@ import {
   COURSE_PPM_MIN, COURSE_RAIL_EDGE, courseTune,
   courseFormation, courseRows, courseFrontLanes, courseBackLanes, courseSlotOrder, CAM_V,
   COURSE_FENCE_BANDS
-} from './park12-data.js?v=17';
+} from './park12-data.js?v=18';
 
 const DEG = Math.PI / 180;
 const STATUS_CLASS = { '업무 진행':'work', '협업 중':'collab', '휴식':'rest', '출발 대기':'wait', '출발 준비':'wait', '토큰 소진':'off', '업무 완료':'done', '대기':'wait', '업무 대행':'dep', '진행률 미확인':'wait' };
@@ -550,6 +550,9 @@ export class HybridScene {
       hit.innerHTML = `<i class="dot" style="background:${id.primary}"></i><span>${c.name}</span>`;
       hit.addEventListener('click', e => {
         e.stopPropagation();
+        /* v17-QA P1-A: 히트박스는 경마장(코스)에서만 유효하다 — 다른 화면에서 남은 버튼이
+           눌려도 카드를 열지 않는다(이중 안전장치). */
+        if (this.view !== 'course') return;
         /* Issue #3 ③ — 팈독 대기마는 44px 터치 박스가 서로 겹친다(자리 간격보다 박스가 크다).
            DOM 순서상 마지막에 붙은 말(닷)이 늘 이겨서 "슈슈를 눌렀는데 닷 카드가 열리는"
            오선택이 생겼다. 클릭 지점에서 **가장 가까운 말**을 고른다(거리 기반 판정). */
@@ -677,6 +680,8 @@ export class HybridScene {
     if (key !== 'main' && !VIEWS[key]) return;
     if (key === this.view && !instant) return;
     this.view = key;
+    /* v17-QA P1-B: 따라가기 중 접어 둔 코스 보드 카드는 뷰를 옮기면 원래대로 돌린다. */
+    document.body.classList.remove('follow-lb-off');
     clearPrefetch();      /* 이전 뷰의 각도 선반입은 버린다 — 새 뷰의 각도가 먼저다 */
     /* v13-QA P1-A: 말 카드를 연 채(zoom 2.35) 시설로 넘어가면 그 배율이 남아 시설이 2배로 확대·잘렸다.
        뷰를 옮길 때 줌·팬을 항상 기본값으로 되돌린다(카드 포커스는 follow 로만 유지된다). */
@@ -706,7 +711,14 @@ export class HybridScene {
       Object.values(this.racers).forEach(r => { r.visible = false; r.group.visible = false; });
       if (this.dust) this.dust.visible = true;
       this.labelsEl.style.opacity = '0';
-      this.hitsEl.style.opacity = (key === 'course' && COURSE_PATH.length) ? '1' : '0';
+      /* v17-QA P1-A: 코스에서만 히트박스를 켠다. 다른 시설에서는 display:none 까지 해야
+         투명 버튼이 화면에 남아 클릭을 가로채지 않는다. */
+      if (key === 'course' && COURSE_PATH.length){
+        this.hitsEl.style.opacity = '1';
+      } else {
+        this.hideHits();
+        this.setSelected(null);
+      }
       this.renderInterior(key);
       /* 코스만 rAF 루프를 켠다. 마구간·운영본부·클럽하우스·관리센터·기록실은 DOM 화면이다. */
       if (key === 'course' && this.glReady) this.resume();
@@ -722,7 +734,11 @@ export class HybridScene {
       Object.values(this.racers).forEach(r => { r.visible = false; r.group.visible = false; });
       this.applyTransform(true);
       this.labelsEl.style.opacity = '1';
-      this.hitsEl.style.opacity = '1';
+      /* v17-QA P1-A: L0(전체 보기)는 정적 히어로다 — 말 히트박스를 DOM 에서 감춘다.
+         예전에는 opacity 만 1 로 되돌려, 경마장에서 그린 7개 버튼이 보이지 않는 채로 남아
+         히어로의 빈 곳을 눌러도 그 말 카드가 열렸다(v15 회귀). */
+      this.hideHits();
+      this.setSelected(null);
       if (this.dust) this.dust.visible = true;
       /* 정적 L0 — 루프를 멈추고 스프라이트 레이어를 비운다(히어로 이미지의 말과 겹치지 않게) */
       this.pause();
@@ -861,8 +877,34 @@ export class HybridScene {
     if (this.follow){
       const r = this.racers[this.follow.key];
       if (r && r.visible){
-        /* 따라가기: 말이 화면 중앙에서 벗어나면 팬 보정 */
-        if (this.view === 'main' && this.zoom > 1.05){
+        /* ── 따라가기 팬 ──
+           v17-QA P1-B: v15 에서 따라가기가 L0→코스로 넘어가게 바뀌었는데 팬 조건은 main 전용으로
+           남아 있었다. 그래서 모바일에서 카메라가 zoom 1 에 멈춰 말이 드로어(아래 66%) 뒤에 가려졌다.
+           코스는 화면을 꽉 채우므로(세로 팬 여유 0) 따라가는 동안만 확대해 드로어 위 띠로 올린다. */
+        if (this.view === 'course'){
+          const vw = window.innerWidth, vh = window.innerHeight;
+          const compact = vw <= 860, drawer = document.body.classList.contains('has-drawer');
+          /* 드로어 위 가시 영역(0~34vh)의 끝자락 — 말의 발굽(r.v)이 이 높이에 오면 몸통 전체가 보인다.
+             말이 계속 다가오므로 보정 지연을 감안해 조금 더 위(0.30vh)를 겨냥한다. */
+          const targetZoom = compact ? (drawer ? 1.6 : 1.12) : 1.18;
+          /* 모바일 + 드로어: 코스 보드 카드가 위 띠를 덮으므로 따라가는 동안 접는다(P1-B). */
+          const lbOff = compact && drawer;
+          if (document.body.classList.contains('follow-lb-off') !== lbOff) document.body.classList.toggle('follow-lb-off', lbOff);
+          if (Math.abs(this.zoom - targetZoom) > 0.002){
+            this.zoom = lerp(this.zoom, targetZoom, 1 - Math.pow(0.02, dt));
+          } else {
+            this.zoom = targetZoom;
+          }
+          const dw = drawer && vw > 720 ? 424 : 0;
+          const s = this.s0 * this.zoom;
+          const baseX = (vw - dw - STAGE.w * s) / 2, baseY = (vh - STAGE.h * s) / 2;
+          const tx = (vw - dw) * 0.5 - r.u * s - baseX;
+          const ty = vh * (compact && drawer ? 0.30 : 0.5) - r.v * s - baseY;
+          const c = this.clampPan(tx, ty, this.zoom);
+          this.panX = lerp(this.panX, c.x, 1 - Math.pow(0.004, dt));
+          this.panY = lerp(this.panY, c.y, 1 - Math.pow(0.004, dt));
+          this.applyTransform(true);
+        } else if (this.view === 'main' && this.zoom > 1.05){
           const vw = window.innerWidth, vh = window.innerHeight;
           const s = this.s;
           const baseX = (vw - STAGE.w * s) / 2, baseY = (vh - STAGE.h * s) / 2;
@@ -879,6 +921,10 @@ export class HybridScene {
     }
     this.updateLabelPositions();
     this.updateHits();
+    /* v17-QA P1-B: 따라가기가 끝났는데(직접 조작·뷰 전환) 보드가 접힌 채로 남지 않게 */
+    if (document.body.classList.contains('follow-lb-off') && (!this.follow || view !== 'course')){
+      document.body.classList.remove('follow-lb-off');
+    }
     /* 첫 화면이 그려졌다 — 이후 유휴 시간부터 다음 각도를 미리 받아 둔다 */
     markFirstPaint();
     /* 마구간: 드로어·회전·리사이즈로 스테이지가 움직이면 배지가 화면 밖으로 나간다 →
@@ -1555,6 +1601,13 @@ export class HybridScene {
     }
   }
 
+  /* v17-QA P1-A — 히트박스를 확실히 감춘다(opacity 0 은 여전히 클릭을 받는다).
+     코스로 들어가면 updateHits() 가 보이는 말 자리에 다시 켠다. */
+  hideHits(){
+    Object.values(this.hits).forEach(el => { el.style.display = 'none'; el.classList.remove('on'); });
+    if (this.hitsEl) this.hitsEl.style.opacity = '0';
+  }
+
   updateHits(){
     /* Issue #3 ③ — 비로그인(locked) 화면은 말 스프라이트가 없는데 터치 박스만 팈독 자리에
        몰려 있어(7개 전부 겹침) 공원 어디를 눌러도 엉뚱한 카드가 열렸다. 로그인 전에는 숨긴다. */
@@ -1649,6 +1702,7 @@ export class HybridScene {
       if (pinch && pts.size >= 2){
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (this.follow) this.follow = null;   /* 직접 확대·축소하면 따라가기를 멈춘다(카메라가 서로 당기지 않게) */
         if (pinch.d > 0) this.setZoom(pinch.z * (d / pinch.d));
         return;
       }
@@ -1656,6 +1710,7 @@ export class HybridScene {
         const dx = e.clientX - down.x, dy = e.clientY - down.y;
         down.moved = Math.max(down.moved, Math.hypot(dx, dy));
         if (this.zoom > 1.001){
+          if (this.follow && down.moved > 6) this.follow = null;
           this.panX = down.px + dx; this.panY = down.py + dy;
           const c = this.clampPan(this.panX, this.panY, this.zoom);
           this.panX = c.x; this.panY = c.y;
@@ -1954,6 +2009,16 @@ function interiorHTML(key, v, data, opts = {}){
     const done = tasks.filter(t => t.status === '완료').length;
     const run = tasks.filter(t => t.status === '진행중').length;
     const wait = tasks.filter(t => t.status === '대기').length;
+    /* v17-QA P2-A: 하단 LIVE 바와 상단 건수(.cl-counters)는 **같은 집계**를 쓴다.
+       상단은 협업 스레드 상태(taskState) 기준이라, 데모 demo-8 처럼 task.status 와
+       스레드 상태가 다른 건이 한쪽에서만 '접수 대기'로 세지던 것이 불일치의 원인이었다.
+       hq(CL.hqCounts)가 있으면 그 값을 그대로 쓰고, 없으면(단독 씬 사용) 기존 계산으로 돌아간다. */
+    const hq = data.hq || null;
+    const cTotal = hq ? hq.total : tasks.length;
+    const cRun = hq ? hq.doing : run;
+    const cWait = hq ? hq.waiting : wait;
+    const cDone = hq ? hq.done : done;
+    const cFail = hq ? hq.failed : 0;
     const hands = data.handoffs || [];
     const handsOf = name => hands.filter(h => h.from === name || h.to === name);
     const monitor = c => {      const mine = handsOf(c.name);
@@ -1995,10 +2060,10 @@ function interiorHTML(key, v, data, opts = {}){
         <span class="mb-live"><i></i>LIVE</span>
         <b>실시간 인계</b><span class="mb-h">${hands.length}건 · ${hsum}</span>
         <span class="mb-sep"></span>
-        <span class="mb-s">업무 <b>${tasks.length}</b></span>
-        <span class="mb-s">진행 <b>${run}</b></span>
-        <span class="mb-s">대기 <b>${wait}</b></span>
-        <span class="mb-s">완료 <b>${done}</b></span>
+        <span class="mb-s">업무 <b>${cTotal}</b></span>
+        <span class="mb-s" title="진행 중">진행 <b>${cRun}</b></span>
+        <span class="mb-s" title="접수 대기">대기 <b>${cWait}</b></span>
+        <span class="mb-s">완료 <b>${cDone}</b></span>${cFail ? `<span class="mb-s" title="실패·보류">실패 <b>${cFail}</b></span>` : ''}
         <span class="mb-right"><span class="mb-s">모니터를 누르면 그 비서에게 지시</span></span>
       </div>` };
   }

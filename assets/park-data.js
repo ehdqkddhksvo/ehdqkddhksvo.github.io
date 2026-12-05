@@ -310,8 +310,33 @@ const bus = {};
 export function on(evt, fn){ (bus[evt] ||= []).push(fn); return () => { bus[evt] = (bus[evt] || []).filter(f => f !== fn); }; }
 export function emit(evt, data){ (bus[evt] || []).forEach(f => { try{ f(data); }catch(e){ console.warn(e); } }); }
 
-/* ── Firebase ── */
-let db = null, useSDK = false, pollTimer = null, beatTimer = null, rootRef = null;
+/* ── Firebase ──
+   v17(6순위) RTDB 경량화 — 예전에는 `office` 루트를 on('value') 한 번으로 전부 받았다.
+   2026-12-05 감사 실측: 로그인 1회 33.27MB(그중 messages 33.19MB, 첨부 base64 80건 32.3MB).
+   이제는 **노드별 구독** + **메시지 최근 N건 창**으로 나눈다.
+   · messages: orderByChild('at') & limitToLast(30). 규칙에 `.indexOn:["at"]` 이 없으면
+     listen 이 에러를 돌려주므로 **$key 순 limitToLast** 로 폴백한다(색인 없이도 동작, 푸시 키는 시간순).
+   · 더 보기: 창을 30건씩 넓혀 다시 구독한다(페이지네이션).
+   · startLive 중복 호출 가드 · 로그아웃 goOffline · 탭 숨김 goOffline + 복귀 시 1회 보정. */
+let db = null, useSDK = false, pollTimer = null, beatTimer = null;
+let liveStarted = false, visBound = false, emitTimer = null;
+const liveRefs = [];                 /* 끊어야 할 SDK 리스너(query, event, cb) */
+const MSG_WINDOW_DEFAULT = 30;       /* 초기 구독·표시 메시지 수 */
+const MSG_PAGE = 30;                 /* '더 보기' 한 페이지 */
+const PRESENCE_MS = 240000;          /* 접속 하트비트 45초 → 4분 */
+let msgWindow = MSG_WINDOW_DEFAULT, msgHasMore = false, msgByKeyFallback = false, msgQuery = null;
+/* 색인(.indexOn:["at"]) 준비 상태 — null=아직 모름, true=orderBy(at) 사용 가능, false=없음 */
+let atIndexOk = null;
+let msgWanted = false, msgPollTimer = null;
+/* .indexOn:["at"] 이 배포된 뒤 true 로 바꾼다(한 줄). false 인 동안은 색인이 필요 없는 `$key` 창을 쓴다.
+   색인 없이 orderBy("at") 를 쓰면 SDK 가 노드 전체를 내려받으므로, 자동으로 시도하지 않는다. */
+const AT_INDEX_ENABLED = false;
+/* 색인 없는 환경의 폴백 창 — `$key` 순(푸시 키는 끝에 붙는다). 영수증·메모 같은
+   비푸시 키가 섞여 있으면 시간순이 아니므로, 아래 shallow 폴링이 빠진 키를 보정한다. */
+const MSG_KEY_WINDOW = 60;
+
+/* 장면이 실제로 그리는 노드만 따로 구독한다(office/dashboard·zz_probe 같은 미사용 노드는 받지 않는다). */
+export const LIVE_NODES = ['assistants', 'tasks', 'collab', 'meta', 'presence', 'notes', 'limits', 'changelog', 'handoffs', 'handover'];
 
 export function firebaseReady(){ return !!(window.firebase && window.firebase.database); }
 
@@ -325,26 +350,184 @@ export function initFirebase(){
   return db;
 }
 
+/* 여러 노드 값이 연달아 오면 렌더는 한 번만(60ms 묶음) — 예전엔 노드마다 applyRoot 가 돌았다. */
+function scheduleDataEmit(){
+  if (emitTimer) return;
+  emitTimer = setTimeout(() => {
+    emitTimer = null;
+    store.lastAt = nowMs();
+    emit('data');
+    scheduleAutoToss();
+  }, 60);
+}
+
+function applyNode(key, val){
+  if (key === 'collab') S.collab = val || null;
+  else if (key === 'handover') S.handover = val || null;
+  else S[key] = val || {};
+  store.dataAt = nowMs();
+  scheduleDataEmit();
+}
+export function applyNodes(obj){
+  Object.entries(obj || {}).forEach(([k, v]) => applyNode(k, v));
+}
+
 export function applyRoot(val){
   const root = val || {};
   ['assistants','tasks','messages','notes','limits','presence','meta','changelog','handoffs'].forEach(k => { S[k] = root[k] || {}; });
   S.collab = root.collab || null;
   S.handover = root.handover || null;
+  msgHasMore = Object.keys(S.messages || {}).length >= msgWindow;
   store.lastAt = nowMs();
   store.dataAt = nowMs();
   emit('data');
   scheduleAutoToss();
 }
 
+/* ── 메시지 창(구독·페이지네이션) ──
+   · 회의실 메시지는 **클럽하우스를 열 때만** 구독한다(첫 화면 L0 는 구독하지 않는다).
+   · 색인(.indexOn:["at"])이 있으면 orderBy("at")&limitToLast(30) — 시간순 정확, 서버가 걸러 준다.
+   · 색인이 없으면 SDK 가 **노드 전체를 내려받아 클라이언트에서 거른다**(경고만 남기고 성공 처리) =
+     그게 33MB 다운로드다. 그래서 색인이 없으면 `$key` 창으로 제한하고, shallow 키 비교로
+     **창 밖에서 생긴 새 메시지**(영수증·비푸시 키 포함)를 20초마다 확인해 개별로 받아 온다.
+     → 어떤 키 규칙으로 쓰인 새 지시도 누락되지 않는다. */
+export function messageWindow(){
+  return { size: msgWindow, hasMore: msgHasMore, byKeyFallback: msgByKeyFallback, atIndex: atIndexOk,
+           watched: msgWanted, loaded: Object.keys(S.messages || {}).length };
+}
+/* 검증용 — 지금 살아 있는 SDK 리스너 수·구독 모드(중복 구독 가드 확인) */
+export function liveInfo(){
+  return { started: liveStarted, sdk: useSDK, refs: liveRefs.length, msgListener: !!msgQuery,
+           messages: messageWindow(), connected: !!store.connected, mode: store.mode };
+}
+export function hasMoreMessages(){ return msgHasMore; }
+export function loadMoreMessages(n = MSG_PAGE){
+  msgWindow += Math.max(1, Number(n) || MSG_PAGE);
+  if (msgWanted && liveStarted && db && useSDK) subscribeMessages();
+  return msgWindow;
+}
+/* 클럽하우스를 열 때 호출 — 회의실 메시지 구독을 켠다(한 번 켜면 세션 동안 유지). */
+export function watchMessages(){
+  if (msgWanted && (msgQuery || store.mode !== 'live')) { msgWanted = true; return false; }
+  msgWanted = true;
+  if (!liveStarted || !db || !useSDK) return false;   /* 데모·로그인 전 — 로컬 데이터만 쓴다 */
+  subscribeMessages();
+  startMsgPoll();
+  return true;
+}
+function mergeMessages(val){
+  const obj = val || {};
+  S.messages = obj;
+  /* 창을 꽉 채워 받았으면 더 있을 수 있다(정확한 총계는 shallow 로 따로 세지 않는다). */
+  msgHasMore = Object.keys(obj).length >= msgWindow;
+  store.dataAt = nowMs();
+  scheduleDataEmit();
+}
+function mergeMessageChild(id, val){
+  if (!id || !val) return;
+  S.messages = S.messages || {};
+  S.messages[id] = val;
+  store.dataAt = nowMs();
+  scheduleDataEmit();
+}
+function subscribeMessages(){
+  if (!db) return;
+  if (msgQuery){ try{ msgQuery.off(); }catch(e){} msgQuery = null; }
+  const base = db.ref(ROOT + '/messages');
+  const useKeyOrder = () => {
+    msgByKeyFallback = true;
+    try{
+      msgQuery = base.limitToLast(Math.max(MSG_KEY_WINDOW, msgWindow));
+      msgQuery.on('value', s => mergeMessages(s.val()), e => console.warn('messages listen', e && e.message));
+    }catch(e){ console.warn('messages listen', e); }
+  };
+  const onErr = err => {
+    console.warn('messages orderBy(at) 실패 — $key 창으로 폴백', err && err.message);
+    if (msgQuery){ try{ msgQuery.off(); }catch(e){} msgQuery = null; }
+    useKeyOrder();
+  };
+  if (msgByKeyFallback || atIndexOk === false){ useKeyOrder(); startMsgPoll(); return; }
+  if (atIndexOk === true){
+    try{
+      msgQuery = base.orderByChild('at').limitToLast(msgWindow);
+      msgQuery.on('value', s => mergeMessages(s.val()), onErr);
+    }catch(e){ onErr(e); }
+    return;
+  }
+  /* 기본은 $key 창(색인 불필요). AT_INDEX_ENABLED 인 경우에만 REST 로 색인을 확인하고
+     있으면 시간순 질의로 올린다(없으면 400 한 줄을 남기고 $key 창을 유지 — 안전장치). */
+  useKeyOrder();
+  if (AT_INDEX_ENABLED) probeAtIndex();
+}
+/* 색인 확인 — orderBy="at"&limitToLast=1 REST 조회. 400(Index not defined)이면 색인 없음. */
+export async function probeAtIndex(){
+  const tok = await idToken();
+  const sep = tok ? '?auth=' + encodeURIComponent(tok) + '&' : '?';
+  try{
+    const r = await fetch(DB_URL + '/' + ROOT + '/messages.json' + sep + 'orderBy=%22at%22&limitToLast=1', { cache: 'no-store' });
+    atIndexOk = !!r.ok;
+  }catch(e){ atIndexOk = false; }
+  if (atIndexOk && liveStarted && msgWanted){
+    if (msgQuery){ try{ msgQuery.off(); }catch(e){} }
+    msgByKeyFallback = false;
+    try{
+      msgQuery = db.ref(ROOT + '/messages').orderByChild('at').limitToLast(msgWindow);
+      msgQuery.on('value', s => mergeMessages(s.val()), e => { console.warn('messages orderBy', e && e.message); msgByKeyFallback = true; subscribeMessages(); });
+    }catch(e){ msgByKeyFallback = true; subscribeMessages(); }
+  }
+}
+/* ── 색인 없는 환경의 누락 방지 — shallow 키 목록과 비교해 새 키만 개별로 받는다 ──
+   키 정렬에 의존하지 않으므로 영수증(receipt_*)·수동 키·push 키 모두 잡힌다. */
+export function diffMessageKeys(allKeys, knownKeys){
+  const known = new Set(knownKeys || []);
+  return (allKeys || []).filter(k => !known.has(k));
+}
+async function pollNewMessageKeys(){
+  if (!msgWanted || !liveStarted || store.mode !== 'live' || !db) return 0;
+  if (!msgByKeyFallback) return 0;      /* 색인 질의는 서버가 새 메시지를 바로 밀어 준다 */
+  const sep = await authQuery();
+  try{
+    const r = await fetch(DB_URL + '/' + ROOT + '/messages.json?shallow=true' + (sep ? '&' + sep.slice(1) : ''), { cache: 'no-store' });
+    if (!r.ok) return 0;
+    const keys = Object.keys(await r.json() || {});
+    const fresh = diffMessageKeys(keys, Object.keys(S.messages || {}));
+    /* 새 키가 아주 많으면(처음 열었거나 오래 쉬었거나) 창을 다시 받는 편이 낫다. */
+    if (fresh.length > msgWindow){ subscribeMessages(); return fresh.length; }
+    for (const k of fresh.slice(-msgWindow)){
+      const rr = await fetch(DB_URL + '/' + ROOT + '/messages/' + encodeURIComponent(k) + '.json' + sep, { cache: 'no-store' });
+      if (rr.ok) mergeMessageChild(k, await rr.json());
+    }
+    return fresh.length;
+  }catch(e){ return 0; }
+}
+function startMsgPoll(){
+  if (msgPollTimer) return;
+  msgPollTimer = setInterval(() => { pollNewMessageKeys(); }, 20000);
+}
+
 export function startLive(){
   store.mode = 'live';
+  /* 중복 호출 가드 — onAuthStateChanged 가 여러 번 불러도 리스너·렌더가 겹치지 않는다. */
+  if (liveStarted){ if (db) db.goOnline(); return true; }
+  bindVisibility();
   const database = initFirebase();
   if (database){
     useSDK = true;
     try{
-      rootRef = database.ref(ROOT);
-      rootRef.on('value', s => { store.connected = true; applyRoot(s.val()); }, err => { console.warn('db subscribe', err); startPolling(); });
-      database.ref('.info/connected').on('value', s => { store.connected = !!s.val(); emit('conn'); });
+      database.goOnline();
+      LIVE_NODES.forEach(key => {
+        const r = database.ref(ROOT + '/' + key);
+        const cb = s => { store.connected = true; applyNode(key, s.val()); };
+        r.on('value', cb);
+        liveRefs.push({ ref: r, event: 'value', cb });
+      });
+      /* 회의실 메시지는 클럽하우스를 열 때만 구독한다(watchMessages) — 첫 화면·L0 는 메시지 0B. */
+      if (msgWanted) subscribeMessages();
+      const info = database.ref('.info/connected');
+      const ccb = s => { store.connected = !!s.val(); emit('conn'); };
+      info.on('value', ccb);
+      liveRefs.push({ ref: info, event: 'value', cb: ccb });
+      liveStarted = true;
       return true;
     }catch(e){ console.warn(e); }
   }
@@ -352,30 +535,87 @@ export function startLive(){
   return false;
 }
 
+export function stopLive(){
+  store.mode = 'locked';
+  liveRefs.forEach(({ ref, event, cb }) => { try{ ref.off(event, cb); }catch(e){} });
+  liveRefs.length = 0;
+  if (msgQuery){ try{ msgQuery.off(); }catch(e){} msgQuery = null; }
+  if (msgPollTimer){ clearInterval(msgPollTimer); msgPollTimer = null; }
+  if (pollTimer){ clearInterval(pollTimer); pollTimer = null; }
+  if (beatTimer){ clearInterval(beatTimer); beatTimer = null; }
+  if (emitTimer){ clearTimeout(emitTimer); emitTimer = null; }
+  liveStarted = false;
+  /* 로그아웃·권한 없는 계정 — 연결까지 닫는다(감사 지적: 리스너만 끊고 소켓이 남았다). */
+  try{ if (db) db.goOffline(); }catch(e){}
+  store.connected = false;
+  emit('conn');
+}
+
+/* 탭이 숨겨지면 연결을 닫아 백그라운드 수신을 멈추고, 돌아오면 다시 붙여 1회 보정한다. */
+function bindVisibility(){
+  if (visBound) return;
+  visBound = true;
+  document.addEventListener('visibilitychange', () => {
+    if (!liveStarted || !db || store.mode !== 'live') return;
+    try{
+      if (document.hidden){ db.goOffline(); }
+      else { db.goOnline(); refreshOnce(); }
+    }catch(e){}
+  });
+}
+
+/* 놓친 변경을 한 번에 보정 — 노드별 REST(수 KB)만 읽는다. 실패하면 다음 구독 이벤트를 믿는다. */
+export async function refreshOnce(){
+  try{
+    applyNodes(await fetchNodes());
+    if (msgWanted) applyRootMessages(await fetchMessages());
+    store.connected = true;
+    emit('conn');
+    return true;
+  }catch(e){ return false; }
+}
+
+async function authQuery(){
+  const tok = await idToken();
+  return tok ? '?auth=' + encodeURIComponent(tok) : '';
+}
+async function fetchNodes(){
+  const q = await authQuery();
+  const out = {};
+  await Promise.all(LIVE_NODES.map(async key => {
+    const r = await fetch(DB_URL + '/' + ROOT + '/' + key + '.json' + q, { cache: 'no-store' });
+    if (!r.ok) throw new Error(key + ' ' + r.status);
+    out[key] = await r.json();
+  }));
+  return out;
+}
+async function fetchMessages(){
+  const tok = await idToken();
+  const sep = tok ? '?auth=' + encodeURIComponent(tok) + '&' : '?';
+  /* 색인 없이도 되는 $key 순(푸시 키는 시간순) — 실패하면 창 크기만큼만 받는다. */
+  const r = await fetch(DB_URL + '/' + ROOT + '/messages.json' + sep + 'orderBy=%22%24key%22&limitToLast=' + Math.max(MSG_KEY_WINDOW, msgWindow), { cache: 'no-store' });
+  if (!r.ok) throw new Error('messages ' + r.status);
+  return await r.json();
+}
+function applyRootMessages(val){
+  mergeMessages(val);
+}
+
 export function startPolling(){
   if (pollTimer) return;
   useSDK = false;
+  /* SDK 구독이 실패했을 때의 폴백 — 예전엔 office.json 전체(33MB)를 10초마다 다시 받았다.
+     이제는 노드별(수 KB) + 메시지 창만 읽는다. */
   const tick = async () => {
     try{
-      const tok = window.firebase && window.firebase.auth && window.firebase.auth().currentUser
-        ? await window.firebase.auth().currentUser.getIdToken() : '';
-      const r = await fetch(DB_URL + '/' + ROOT + '.json' + (tok ? '?auth=' + encodeURIComponent(tok) : ''), { cache:'no-store' });
-      if (!r.ok) throw new Error(r.status);
-      applyRoot(await r.json());
+      applyNodes(await fetchNodes());
+      if (msgWanted) applyRootMessages(await fetchMessages());
       store.connected = true;
     }catch(e){ store.connected = false; }
     emit('conn');
   };
   tick();
   pollTimer = setInterval(tick, 10000);
-}
-
-export function stopLive(){
-  store.mode = 'locked';
-  if (rootRef){ try{ rootRef.off(); }catch(e){} rootRef = null; }
-  if (pollTimer){ clearInterval(pollTimer); pollTimer = null; }
-  if (beatTimer){ clearInterval(beatTimer); beatTimer = null; }
-  try{ if (db) db.ref('.info/connected').off(); }catch(e){}
 }
 
 export function dbRef(path){
@@ -472,15 +712,28 @@ export async function remove(path){
 }
 export const newId = () => '-' + nowMs().toString(36) + Math.random().toString(36).slice(2, 7);
 
-/* ── 접속 표시(대표님 자리) ── */
+/* ── 접속 표시(대표님 자리) ──
+   v17(6순위): 45초 → 4분. 이 사이트는 presence 를 그리지 않지만 다른 소비자(구 오피스 화면·
+   자동화)가 읽으므로 기록은 남긴다. 값이 바뀌면 즉시 한 번 더 쓰고, 그 외에는 하트비트만. */
 export function startPresence(){
   const id = localStorage.getItem('picklePresenceId') || ('p' + Math.random().toString(36).slice(2, 10));
   localStorage.setItem('picklePresenceId', id);
-  const beat = async () => {
-    try{ await write('presence/' + id, { name: store.me, room: '지휘실', at: nowMs() }); }catch(e){}
+  let last = null;
+  const beat = async (force) => {
+    const payload = { name: store.me, room: '지휘실', at: nowMs() };
+    const changed = !last || last.name !== payload.name || last.room !== payload.room;
+    if (!force && !changed && last && (payload.at - last.at) < PRESENCE_MS) return;
+    try{
+      await write('presence/' + id, payload);
+      last = payload;
+      if (db && useSDK){
+        /* 창을 닫으면 내 자리를 지운다(남은 유령 접속 방지) */
+        try{ db.ref(ROOT + '/presence/' + id).onDisconnect().remove(); }catch(e){}
+      }
+    }catch(e){}
   };
-  beat();
-  if (!beatTimer) beatTimer = setInterval(beat, 45000);
+  beat(true);
+  if (!beatTimer) beatTimer = setInterval(() => beat(false), PRESENCE_MS);
 }
 
 /* ═══════════════════════════════════════════════════════════════

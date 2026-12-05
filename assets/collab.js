@@ -6,15 +6,15 @@
    · 여기서는 읽기만 한다: office/tasks · office/collab(threads·locks·dot) · office/handoffs.
    · 관측되지 않은 값은 '미확인'으로 둔다. 퍼센트·진행률을 지어내지 않는다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=17';
-import * as C from './collab-core.js?v=17';
+import * as D from './park-data.js?v=18';
+import * as C from './collab-core.js?v=18';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = ms => (ms ? D.hhmm(ms) : '');
 
 /* ── 워크로드(관측 부하) — public/assets/workload.json 이 있을 때만. 없으면 전부 미확인 ── */
 export const WL = { data: null, ok: false, tried: false };
-export async function loadWorkload(url = 'assets/workload.json?v=17') {
+export async function loadWorkload(url = 'assets/workload.json?v=18') {
   if (WL.tried) return WL;
   WL.tried = true;
   try {
@@ -102,7 +102,8 @@ export function fallbackBadge(taskId, { agents = null, now = Date.now() } = {}) 
   if (fb.classification === 'stalled') return { cls: 'wait', label: `진행 정체 ${mins}분`, detail: fb.reason };
   if (fb.classification === 'in_progress') return null;
   if (fb.classification === 'dedicated_no_reassign') return { cls: 'dep', label: '전담 · 재배정 안 함', detail: fb.reason };
-  if (fb.action === 'handoff') return { cls: 'dep', label: `5분 무응답 → ${fb.to}`, detail: fb.reason + ' · 무응답은 추정입니다' };
+  /* v17-QA P2-B: 라벨 자체에 '(추정)'을 병기한다 — 상세 노트를 열지 않아도 확정(토큰 소진)과 구분된다. */
+  if (fb.action === 'handoff') return { cls: 'dep', label: `5분 무응답(추정) → ${fb.to}`, detail: fb.reason + ' · 무응답은 추정입니다' };
   if (fb.action === 'escalate') return { cls: 'wait', label: '대표 보고', detail: fb.reason };
   return null;
 }
