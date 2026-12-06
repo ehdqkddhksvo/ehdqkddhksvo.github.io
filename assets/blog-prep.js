@@ -14,7 +14,7 @@
    헤더 이름은 아래 FIELD_ALIASES 별칭으로 흡수한다. 값은 전부 문자열로 본다.
    ───────────────────────────────────────────────────────────── */
 
-export const BLOG_PREP_VERSION = '23';
+export const BLOG_PREP_VERSION = '24';
 export const NAVER_BLOG_URL = 'https://blog.naver.com/';
 export const IMAGE_SLOTS = ['00', '01', '02', '03', '04', '05'];
 

@@ -14,10 +14,10 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=23';
-import { portraitFile } from './park12-horse.js?v=23';
-import * as CL from './collab.js?v=23';
-import * as U from './usage-core.js?v=23';
+import * as D from './park-data.js?v=24';
+import { portraitFile } from './park12-horse.js?v=24';
+import * as CL from './collab.js?v=24';
+import * as U from './usage-core.js?v=24';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);

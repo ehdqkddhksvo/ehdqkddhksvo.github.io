@@ -6,16 +6,16 @@
    · 여기서는 읽기만 한다: office/tasks · office/collab(threads·locks·dot) · office/handoffs.
    · 관측되지 않은 값은 '미확인'으로 둔다. 퍼센트·진행률을 지어내지 않는다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=23';
-import * as C from './collab-core.js?v=23';
-import * as U from './usage-core.js?v=23';
+import * as D from './park-data.js?v=24';
+import * as C from './collab-core.js?v=24';
+import * as U from './usage-core.js?v=24';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = ms => (ms ? D.hhmm(ms) : '');
 
 /* ── 워크로드(관측 부하) — public/assets/workload.json 이 있을 때만. 없으면 전부 미확인 ── */
 export const WL = { data: null, ok: false, tried: false };
-export async function loadWorkload(url = 'assets/workload.json?v=23') {
+export async function loadWorkload(url = 'assets/workload.json?v=24') {
   if (WL.tried) return WL;
   WL.tried = true;
   try {

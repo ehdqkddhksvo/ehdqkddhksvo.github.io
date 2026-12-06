@@ -14,7 +14,7 @@ import {
   extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION,
   PREP_MARK, PREP_STATE_PATH, PREP_MARK_LABEL, applyPrepState, normalizePrepState, prepStateObject,
   blankPrepMark, nextMarkStatus, summarizePrep, statusPostBody, safeStateId
-} from './blog-prep.js?v=23';
+} from './blog-prep.js?v=24';
 
 const LS_ENDPOINT = 'pickleBlogPrepEndpoint';
 const LS_STATE = 'pickleBlogPrepState';   /* 로그인 전·데모·오프라인 폴백 저장 */
@@ -368,8 +368,8 @@ export class BlogPrepView {
           aria-pressed="${mk.status === PREP_MARK.DONE ? 'true' : 'false'}" data-bp-setstatus="발행완료" title="발행을 마쳤으면 체크(다시 누르면 해제)">✓ 발행완료</button>
         <button type="button" class="bp-mk res${mk.status === PREP_MARK.RESERVED ? ' on' : ''}" data-bp-settarget="예약저장"
           aria-pressed="${mk.status === PREP_MARK.RESERVED ? 'true' : 'false'}" data-bp-setstatus="예약저장" title="예약 발행으로 저장했으면 체크(다시 누르면 해제)">🕘 예약저장</button>
-        <button type="button" class="bp-mk hide" data-bp-sethidden="${it.hidden ? '0' : '1'}" data-bp-settarget=" 숨기기"
-          title="${it.hidden ? '숨김을 풀어 목록에 다시 보이기' : '이 원고를 기본 목록에서 숨기기'}'>${it.hidden ? '숨김 해제' : '목록에서 숨기기'}</button>
+        <button type="button" class="bp-mk hide" data-bp-sethidden="${it.hidden ? '0' : '1'}" data-bp-settarget="숨기기"
+          title="${it.hidden ? '숨김을 풀어 목록에 다시 보이기' : '이 원고를 기본 목록에서 숨기기'}">${it.hidden ? '숨김 해제' : '목록에서 숨기기'}</button>
         <span class="bp-mkstate" data-bp-markstate>${esc(PREP_MARK_LABEL[mk.status || ''] || '미체크')}</span>
       </div>
       <div class="bp-copy">
