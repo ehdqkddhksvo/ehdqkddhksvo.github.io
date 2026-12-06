@@ -6,15 +6,16 @@
    · 여기서는 읽기만 한다: office/tasks · office/collab(threads·locks·dot) · office/handoffs.
    · 관측되지 않은 값은 '미확인'으로 둔다. 퍼센트·진행률을 지어내지 않는다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=21';
-import * as C from './collab-core.js?v=21';
+import * as D from './park-data.js?v=22';
+import * as C from './collab-core.js?v=22';
+import * as U from './usage-core.js?v=22';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = ms => (ms ? D.hhmm(ms) : '');
 
 /* ── 워크로드(관측 부하) — public/assets/workload.json 이 있을 때만. 없으면 전부 미확인 ── */
 export const WL = { data: null, ok: false, tried: false };
-export async function loadWorkload(url = 'assets/workload.json?v=21') {
+export async function loadWorkload(url = 'assets/workload.json?v=22') {
   if (WL.tried) return WL;
   WL.tried = true;
   try {
@@ -153,7 +154,7 @@ export function threadHtml(taskId, t = null) {
       <div><dt>업무 ID</dt><dd><code>${esc(taskId)}</code></dd></div>
       <div><dt>담당 · 대행자</dt><dd>${esc(owner || '미배정')}${hops.length ? ` <em>· 인계 ${hops.length}회</em>` : ''}</dd></div>
       <div><dt>전달</dt><dd>${delivered ? fmt(delivered) : '기록 없음'}${confirmed ? ' · 접수 확인' : ' · 접수 미확인'}</dd></div>
-      <div><dt>사용량</dt><dd>${usageText(agentStates()[owner])}</dd></div>
+      <div><dt>사용량</dt><dd>${usageText(owner)}</dd></div>
     </div>
     ${hops.length ? `<ul class="cl-hops">${hops.map(h => `<li>${esc(h.from)} → <b>${esc(h.to)}</b> <em>${h.classification === 'token_exhausted' ? '토큰 소진 확정' : '5분 무응답 추정'}</em> <span>${esc(String(h.reason || '').slice(0, 90))}</span></li>`).join('')}</ul>` : ''}
     <ol class="cl-evs">${rows || '<li class="none">기록 없음</li>'}</ol>
@@ -168,11 +169,18 @@ function ghLink(t, th) {
   return url ? `<a class="cl-gh" href="${esc(url)}" target="_blank" rel="noopener">GitHub 원문 · 결과 열기</a>` : '';
 }
 
-function usageText(a) {
-  if (!a) return '미확인';
-  if (a.usageTrust === '추정') return '추정(검증됨)';
-  if (a.usageTrust === '실측') return '실측 표본 있음';
-  return '미확인';
+/* v22 — 퍼센트 대신 상태 3값(정상 / 한도 도달(확정) / 미확인(사유)).
+   동의 없는 타 비서는 여기서도 '미확인(동의 없음)'으로 둔다. */
+function usageText(ownerName) {
+  const name = C.normPerson(ownerName);
+  if (!name) return '미확인(담당 없음)';
+  const u = U.resolveUsage({
+    key: name, name,
+    usage: (D.S && D.S.usage) || {}, limits: (D.S && D.S.limits) || {},
+    handover: (D.S && D.S.handover) || null,
+    viewer: (D.store && D.store.me) || '', now: Date.now()
+  });
+  return u.label + (u.assumed ? ' (가정)' : '');
 }
 
 /* ── 클럽하우스 1:1 협업 띠 ── */

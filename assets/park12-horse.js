@@ -328,7 +328,7 @@ export function idleHeadFile(key){ return `assets/v13-horses/idle-head/${HORSE_I
 /* v13f 마구간 빼꼼 — idle 원본과 **같은 1024² 좌표계**에서 등·엉덩이만 지운 컷아웃.
    문 위로 목과 얼굴만 나오고 몸통은 문 뒤(마방 안쪽 그늘)로 들어간다(대표 피드백
    "너무 이미지 잘라붙여넣은 것 같다"). tools/make_stable_peek.py 가 굽는다. */
-export function peekFile(key){ return `assets/v13-horses/peek/${HORSE_ID[key] || HORSE_ID.popo}_peek.webp?v=21`; }
+export function peekFile(key){ return `assets/v13-horses/peek/${HORSE_ID[key] || HORSE_ID.popo}_peek.webp?v=22`; }
 
 /** 초상화 — front=false 3/4(클럽하우스·운영본부·프로필), front=true 정면(상세 카드) */
 export function portraitFile(key, front = false){

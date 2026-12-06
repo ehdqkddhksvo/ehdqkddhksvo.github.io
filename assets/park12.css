@@ -764,6 +764,40 @@ body.has-dock #fbar{display:none}
 #drawer.wide.club-kakao .msg{max-width:78%}
 #drawer.wide.club-kakao .mtext{font-size:13px}
 
+/* ── v22 — 8인 사용량 상태(상태 3값) 카드 ─────────────────────────────
+   퍼센트 게이지 없음. 정상 / 한도 도달(확정) / 미확인(사유) + 가동·발화·보고 시각,
+   1탭 자기보고(정상·한도 도달), 티켓은 읽기 전용 문구만. */
+.u-hint{font-style:normal;font-size:9.5px;opacity:.55;margin-left:4px}
+.u-legend{margin:0 0 8px;font-size:10px;line-height:1.5;color:#6b767d;word-break:keep-all}
+.u-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:6px;margin:0 0 6px}
+.u-card{border:1px solid rgba(29,36,42,.10);background:rgba(255,255,255,.55);border-radius:10px;
+  padding:8px 9px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.u-card.t-ok{border-color:rgba(64,120,86,.35);background:rgba(64,120,86,.05)}
+.u-card.t-limit{border-color:rgba(141,67,67,.45);background:rgba(141,67,67,.06)}
+.u-card.assumed{border-style:dashed}
+.u-top{display:flex;align-items:center;gap:5px;min-width:0}
+.u-top .uno{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;
+  font:700 9.5px/1 var(--font);font-style:normal;flex:none}
+.u-top b{font-size:11.5px;color:#26313a}
+.u-state{margin-left:auto;font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:999px;white-space:nowrap}
+.u-state.t-ok{color:#2f6b46;background:rgba(64,120,86,.14)}
+.u-state.t-limit{color:#8d4343;background:rgba(141,67,67,.14)}
+.u-state.t-unknown{color:#6b767d;background:rgba(29,36,42,.08)}
+.u-reason{margin:0;font-size:9.5px;line-height:1.4;color:#6b767d;word-break:keep-all}
+.u-facts{margin:0;display:flex;flex-direction:column;gap:2px}
+.u-facts div{display:flex;gap:6px;justify-content:space-between;font-size:9.5px;min-width:0}
+.u-facts dt{color:#8b959c;flex:none}
+.u-facts dd{margin:0;color:#3d4a53;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u-facts dd em{font-style:normal;color:#9aa4ab}
+.u-ticket{margin:0;font-size:9px;color:#8b6a2f}
+.u-acts{display:flex;gap:5px;margin-top:2px}
+.u-btn{flex:1;min-width:0;height:26px;border-radius:7px;border:1px solid rgba(29,36,42,.14);
+  background:rgba(255,255,255,.7);font:600 9.5px/1 var(--font);color:#334149;cursor:pointer}
+.u-btn.ok:hover{background:rgba(64,120,86,.14);border-color:rgba(64,120,86,.5)}
+.u-btn.limit:hover{background:rgba(141,67,67,.14);border-color:rgba(141,67,67,.5)}
+.u-note{margin:0 0 10px;font-size:9px;color:#9aa4ab;line-height:1.5;word-break:keep-all}
+@media (max-width:340px){ .u-grid{grid-template-columns:1fr} }
+
 /* ① @호출 칩 — 머리말 한 줄이 곧 토글 버튼. 접히면 칩 목록(.mpick-body)만 사라진다 */
 .mpick-head{display:flex;align-items:center;width:100%;gap:8px;margin:0 0 6px;padding:0;
   background:none;border:0;text-align:left;cursor:pointer;font:inherit;color:inherit;min-height:24px}

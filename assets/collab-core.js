@@ -129,6 +129,87 @@ export function isTaskId(v) {
   return /^collab:[a-z0-9_-]+:[0-9A-Za-z가-힣_.-]{1,90}$/.test(String(v || ''));
 }
 
+/* ── 후속 댓글 → 담당자별 `sub_*` 실행 업무 (v22 P0) ──
+   문제: 같은 이슈에 이미 업무가 있으면(existing_issue_task) 후속 댓글이 스레드 사건만 붙고
+        **실행 업무는 생기지 않아** 접수·인계·집계에서 빠졌다(skipped 처리).
+   해결: 후속 댓글마다 담당자별 sub 업무를 만든다. ID 는 댓글 ID + 담당자로 결정되므로
+        같은 댓글을 몇 번 처리해도 하나만 생긴다(idempotent). 본문이 같으면 해시로도 막는다. */
+export const ROLE_KEY = { 포포: 'popo', 슈슈: 'shushu', 슈디: 'shudi', 피티: 'piti', 페페: 'pepe', 코코볼: 'cocoball', 닷: 'dot', 궁디: 'gungdi' };
+
+/* 본문 해시(FNV-1a 32bit · 의존성 없음) — 댓글 ID 가 달라도 같은 지시문은 중복으로 본다. */
+export function commentHash(text) {
+  const s = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return ('0000000' + (h >>> 0).toString(16)).slice(-8);
+}
+
+export function subTaskId({ commentId, owner } = {}) {
+  const c = String(commentId == null ? '' : commentId).replace(/[^0-9A-Za-z_-]/g, '').slice(-24);
+  const k = ROLE_KEY[normPerson(owner)];
+  if (!c || !k) return '';
+  return `sub_${c}_${k}`.slice(0, 120);
+}
+export function isSubTaskId(v) {
+  return /^sub_[0-9A-Za-z_-]{1,40}_(popo|shushu|shudi|piti|pepe|cocoball|dot|gungdi)$/.test(String(v || ''));
+}
+
+const MENTION_RE = /@\s*(포포|슈슈|슈디|피티|페페|코코볼|닷|궁디|dot|gungdi|popo|shushu|shudi|piti|pepe|cocoball)/gi;
+/* 본문에서 @이름을 모두(순서 유지·중복 제거) 뽑는다. */
+export function mentionedOf(text) {
+  const out = [];
+  for (const m of String(text == null ? '' : text).matchAll(MENTION_RE)) {
+    const n = normPerson(m[1]);
+    if (n && n !== '전체' && ROLES.includes(n) && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+/* '### 누구에게' 처럼 @ 없이 이름만 적은 절을 위해 이름 자체도 읽는다(등장 순서 유지). */
+export function roleNamesOf(text) {
+  const s = String(text == null ? '' : text);
+  const hits = [];
+  for (const n of ROLES) { const i = s.indexOf(n); if (i >= 0) hits.push({ n, i }); }
+  return hits.sort((a, b) => a.i - b.i).map(h => h.n);
+}
+/* 지정 담당 목록 — '### 누구에게' 절 또는 본문 첫 줄의 @이름만. 본문 중간 이름은 지정이 아니다. */
+export function requestedListOf({ title = '', body = '' } = {}) {
+  const text = String(body || '');
+  const sec = text.match(/###\s*누구에게[^\n]*\n+([^\n#]+)/);
+  if (sec) { const l = mentionedOf(sec[1]); if (l.length) return l; const r = roleNamesOf(sec[1]); if (r.length) return r; }
+  const first = text.trim().split('\n').find(l => String(l).trim()) || '';
+  const l = mentionedOf(first);
+  if (l.length) return l;
+  return mentionedOf(String(title || '').split('\n')[0]);
+}
+
+/* 후속 댓글 1건 → sub 업무 1건(담당자 1명). 같은 댓글·담당자의 기존 업무는 호출 측이 걸러 낸다. */
+export function planFollowupTask({ parentTaskId, issueNumber = 0, issueUrl = '', title = '', body = '', commentId, owner, requested = '', at = Date.now() } = {}) {
+  const id = subTaskId({ commentId, owner });
+  const o = normPerson(owner);
+  if (!id || !ROLES.includes(o)) return { ok: false, reason: 'bad_arg' };
+  const hash = commentHash(body);
+  const task = {
+    id, title: `[후속] ${String(title || '').slice(0, 140)}`.trim(),
+    detail: String(body || '').slice(0, 1200),
+    owner: o, status: '접수 대기', progress: null, priority: '보통',
+    at, createdAt: at, updatedAt: at,
+    issueNumber: Number(issueNumber) || 0, issueUrl: String(issueUrl || ''),
+    commentId: String(commentId == null ? '' : commentId), commentHash: hash,
+    parentTaskId: String(parentTaskId || ''), source: 'github-followup', sub: true,
+    subTasks: []
+  };
+  let th = newThread({ taskId: id, from: requested || '피티', to: o, title: task.title, at, source: 'github-followup' });
+  th.issueNumber = Number(issueNumber) || 0;
+  th.parentTaskId = String(parentTaskId || '');
+  /* 닷 하루 1주제 같은 전담 지시는 다른 비서에게 넘기지 않는다. */
+  if (o === '닷' && /(1\s*주제|자율\s*발굴|기회\s*발굴)/.test(String(body || ''))) th.dedicated = '닷';
+  const r = appendEvent(th, { from: requested || '피티', to: o, kind: 'instruction', text: body, at, via: 'github-comment', id: `gh-${commentId}` });
+  if (!r.ok) return { ok: false, reason: r.reason };
+  th = r.thread;
+  th.dispatchReason = '후속 댓글 — 담당자별 실행 업무';
+  return { ok: true, taskId: id, task, thread: th, hash };
+}
+
 /* ── 협업 봉투(메시지) ──
    ChatGPT 가 GitHub 커넥터로 남길 수 있는 가장 단순한 형식.
       [피티→닷] task:collab:chat:20261205-1 kind:instruction

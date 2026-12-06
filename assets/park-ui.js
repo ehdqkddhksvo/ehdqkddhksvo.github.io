@@ -14,9 +14,10 @@
       replyTo/replyToId/replyToAuthor/replyToText/replyToAttachment 저장 →
       원문 인용 박스 클릭 시 해당 메시지로 스크롤·하이라이트.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=21';
-import { portraitFile } from './park12-horse.js?v=21';
-import * as CL from './collab.js?v=21';
+import * as D from './park-data.js?v=22';
+import { portraitFile } from './park12-horse.js?v=22';
+import * as CL from './collab.js?v=22';
+import * as U from './usage-core.js?v=22';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmt = ms => D.hhmm(ms);
@@ -462,6 +463,28 @@ export class ParkUI {
     }, wait);
   }
 
+  /* ── v22 P2-A: 토글 전 '바닥 여부'를 확인해 토글 후 최하단으로 보정 ──
+     넓게 보기(폭 변경)·@호출 칩(입력창 높이 변경)은 대화 영역의 높이를 바꿔 scrollTop 이
+     바닥에서 떨어진다. 사용자가 최신글을 보고 있었으면(_chatStick 또는 바닥 56px 이내)
+     토글 후에도 scrollTop = scrollHeight 로 되돌린다. 위를 읽고 있었으면 자리를 지킨다. */
+  _chatGap(chat){ return chat ? Math.max(0, chat.scrollHeight - chat.scrollTop - chat.clientHeight) : 0; }
+  _chatAtBottom(){
+    if (this._chatStick === false) return false;
+    const chat = this.bodyEl.querySelector('.chat');
+    return !chat || this._chatGap(chat) < 56;
+  }
+  _restickAfterToggle(stick){
+    if (!stick) return;
+    this._chatStick = true;
+    const chat = this.bodyEl.querySelector('.chat');
+    if (!chat) return;
+    const go = () => { if (chat.isConnected && this._chatStick !== false) chat.scrollTop = chat.scrollHeight; };
+    go();
+    requestAnimationFrame(go);
+    /* 폭 전환 애니메이션(.24s)이 끝난 뒤 한 번 더 — 줄바꿈으로 scrollHeight 가 늦게 늘어난다 */
+    setTimeout(go, 300);
+  }
+
   showDrawer(on){
     if (on){
       /* v21: 드로어를 새로 열 때는 항상 최하단(최신글)에서 시작한다.
@@ -501,6 +524,14 @@ export class ParkUI {
   syncWideBtn(){
     if (!this.wideBtn) return;
     const isClub = !!(this.view && this.view.type === 'facility' && this.view.key === 'club');
+    /* v22 P2-B: 넓게 보기 상태에서 창이 compact(≤860px)로 좁아지면 wide 를 반드시 뺀다.
+       그러지 않으면 좁아진 창에서 드로어가 70vw 로 찌그러지고 스테이지 보정도 어긋난다. */
+    if (this.isCompact() && this.drawer.classList.contains('wide')){
+      const stick = this._chatAtBottom();
+      this.drawer.classList.remove('wide');
+      this._restickAfterToggle(stick);
+      if (this.scene && this.scene.applyTransform) requestAnimationFrame(() => this.scene.applyTransform(true));
+    }
     const show = isClub && !this.isCompact();
     this.wideBtn.hidden = !show;
     const wide = this.drawer.classList.contains('wide');
@@ -511,9 +542,13 @@ export class ParkUI {
   }
 
   toggleWide(force){
+    /* v22 P2-B: 모바일 폭에서는 넓게 보기 자체를 적용하지 않는다(버튼도 숨김). */
+    if (this.isCompact()){ this.syncWideBtn(); return; }
     const on = force == null ? !this.drawer.classList.contains('wide') : !!force;
+    const stick = this._chatAtBottom();      /* v22 P2-A — 토글 전 바닥 여부 */
     this.drawer.classList.toggle('wide', on);
     this.syncWideBtn();
+    this._restickAfterToggle(stick);
     if (this.scene && this.scene.applyTransform) this.scene.applyTransform(true);
   }
 
@@ -703,6 +738,7 @@ export class ParkUI {
       ${banner}
       <p class="p-desc">대표님 자리입니다. 지시를 내리면 회의실로 전달되고 담당 비서가 확인합니다.</p>
       ${CL.countersHtml()}
+      ${this.usageSectionHtml()}
       <form class="compose" data-form="instruct">
         <div class="crow">
           <select name="owner" aria-label="담당">
@@ -732,6 +768,86 @@ export class ParkUI {
           <i>${h.progress == null ? '진행률 미확인' : h.progress + '%'} · ${esc(fmt(h.at))} · ${esc(h.reason || '토큰 소진')}</i>
         </div>`).join('') || '<div class="empty">아직 인계 기록이 없습니다.</div>'}</div>
       ${this.footer()}`;
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     v22 — 8인 사용량 상태 (상태 3값 · 04:00 리셋 · 04:10 핑 · 1탭 자기보고)
+     · 퍼센트·추정 수치를 만들지 않는다. 정상 / 한도 도달(확정) / 미확인(사유)만.
+     · 매일 04:00 KST 리셋이 지나면 이전 미확인·한도는 '정상(가정 · 리셋 시각 경과)'.
+     · 티켓은 읽기 전용 안내(자동 사용·구매 버튼 없음).
+     · 동의 원장(office/usage/consent/{key})이 없는 타 비서는 '미확인(동의 없음)'.
+     ═══════════════════════════════════════════════════════════ */
+  lastSpeakMap(){
+    const map = {};
+    let rows = [];
+    try{ rows = D.messagesView ? D.messagesView() : []; }catch(e){ rows = []; }
+    for (const m of rows){
+      const n = D.normPerson ? D.normPerson(m.byName || m.by) : String(m.by || '');
+      if (!n) continue;
+      map[n] = Math.max(map[n] || 0, m.at || 0);
+    }
+    return map;
+  }
+
+  usageOfChar(c, opts = {}){
+    const now = opts.now || D.nowMs();
+    const usage = D.S.usage || {};
+    return U.resolveUsage({
+      key: c.key, name: c.name, usage,
+      limits: D.S.limits || {}, handover: D.S.handover || null,
+      lastSpeakAt: (opts.lastSpeak || this.lastSpeakMap())[c.name] || 0,
+      viewer: D.store.me || '', now
+    });
+  }
+
+  usageSectionHtml(){
+    const usage = D.S.usage || {};
+    const lastSpeak = this.lastSpeakMap();
+    const now = D.nowMs();
+    const cards = D.deriveCharacters().map(c => this.usageCardHtml(c, { usage, lastSpeak, now })).join('');
+    return `<div class="p-sec"><span>비서 사용량 <em class="u-hint">상태 3값</em></span><i>8인 · 04:00 리셋</i></div>
+      <p class="u-legend">퍼센트 대신 <b>정상</b> · <b>한도 도달(확정)</b> · <b>미확인(사유)</b> 으로만 적습니다. 매일 04:00 KST 리셋이 지나면 이전 근거는 <b>정상(가정 · 리셋 시각 경과)</b>으로 표시합니다.</p>
+      <div class="u-grid" data-usage-grid>${cards}</div>
+      <p class="u-note">티켓은 읽기 전용 안내만 표시합니다 — 이 화면에서 자동 사용·구매하지 않습니다. 동의 원장(<code>office/usage/consent</code>)이 없는 다른 비서의 사용량은 <b>미확인(동의 없음)</b>으로 둡니다.</p>`;
+  }
+
+  usageCardHtml(c, { usage, lastSpeak, now } = {}){
+    const u = this.usageOfChar(c, { usage, lastSpeak, now });
+    const tk = U.ticketText((usage && usage.tickets ? usage.tickets : {})[c.key]);
+    const ping = u.lastPingAt ? `${esc(fmt(u.lastPingAt))} <em>(04:10 핑)</em>` : '기록 없음';
+    const speak = u.lastSpeakAt ? `${esc(fmt(u.lastSpeakAt))} · ${esc(D.timeAgo(u.lastSpeakAt))}` : '기록 없음';
+    const rep = u.reportAt ? `${esc(fmt(u.reportAt))}${u.reportBy ? ' · ' + esc(u.reportBy) : ''}` : '기록 없음';
+    return `<div class="u-card t-${esc(u.state)}${u.assumed ? ' assumed' : ''}" data-usage-card="${esc(c.key)}" data-usage-state="${esc(u.state)}">
+      <div class="u-top"><i class="uno" style="background:${c.silk};color:${c.silkFg || '#fff'}">${esc(c.no)}</i><b>${esc(c.name)}</b>
+        <span class="u-state t-${esc(u.state)}">${esc(u.label)}</span></div>
+      <p class="u-reason">${esc(u.reason)}</p>
+      <dl class="u-facts">
+        <div><dt>마지막 가동 확인</dt><dd>${ping}</dd></div>
+        <div><dt>마지막 발화</dt><dd>${speak}</dd></div>
+        <div><dt>보고 시각</dt><dd>${rep}</dd></div>
+      </dl>
+      ${tk ? `<p class="u-ticket">${esc(tk)}</p>` : ''}
+      <div class="u-acts">
+        <button type="button" class="u-btn ok" data-usage-report="ok" data-key="${esc(c.key)}" title="${esc(c.name)} 사용량 정상을 1탭으로 기록 (office/usage/status/${esc(c.key)})">정상 보고</button>
+        <button type="button" class="u-btn limit" data-usage-report="limit" data-key="${esc(c.key)}" title="${esc(c.name)} 한도 도달을 1탭으로 기록 (office/usage/status/${esc(c.key)})">한도 도달</button>
+      </div>
+    </div>`;
+  }
+
+  /* 1탭 자기보고 — office/usage/status/{key} 에 기록한다. 데모에서는 이 화면에만 반영된다. */
+  async reportUsage(key, state){
+    const rec = U.reportRecord({ key, state, by: D.store.me || '대표님', at: D.nowMs() });
+    if (!rec) return;
+    const nm = U.nameOf(U.keyOf(key) || key) || key;
+    try{
+      await D.write(U.statusPath(key), rec);
+      this.toast(`${nm} 사용량 ${state === 'limit' ? '한도 도달' : '정상'} 보고 · ${fmt(rec.at)}`);
+      if (this.view) this.render();
+    }catch(e){
+      this.toast(D.store.mode === 'demo' ? '데모 — 이 화면에만 반영됩니다'
+        : D.store.mode === 'locked' ? '로그인 후 보고할 수 있습니다' : '보고를 저장하지 못했습니다 · 네트워크를 확인해 주세요');
+      console.warn('usage report failed', e && e.message);
+    }
   }
 
   filterChip(key, label){
@@ -806,12 +922,16 @@ export class ParkUI {
   }
 
   setMentionOpen(on){
-    this._mpickOpen = !!on;
     const box = this.bodyEl.querySelector('[data-mention-picker]');
+    /* v22 P2-A — 칩을 펼치면 입력창이 커지며 대화 영역이 줄어든다. 토글 전 바닥이었으면
+       토글 후 최하단으로 보정한다(위를 읽고 있었으면 그 자리를 지킨다). */
+    const stick = this._chatAtBottom();
+    this._mpickOpen = !!on;
     if (!box) return;
     box.classList.toggle('collapsed', !on);
     const head = box.querySelector('[data-mpick-toggle]');
     if (head) head.setAttribute('aria-expanded', String(!!on));
+    this._restickAfterToggle(stick);
   }
 
   mentionPrefix(){
@@ -1136,7 +1256,7 @@ export class ParkUI {
       <dl class="facts">
         <div><dt>현재 업무</dt><dd>${esc(t ? t.title : '배정된 업무 없음')}</dd></div>
         <div><dt>진행률</dt><dd>${t ? esc(c.progressText) : '—'}${t && c.progress == null ? ' <em class="muted">(기록 없음)</em>' : ''}</dd></div>
-        <div><dt>토큰</dt><dd>${esc(c.tokenText)}${c.token.known ? '' : ' <em class="muted">(조회 기록 없음)</em>'}${c.token.exhausted ? ' <em class="warn">소진</em>' : ''}</dd></div>
+        <div><dt>사용량</dt><dd>${(() => { const u = this.usageOfChar(c); return `<span class="u-state t-${esc(u.state)}">${esc(u.label)}</span> <em class="muted">${esc(u.reason)}</em>`; })()}</dd></div>
         <div><dt>업무</dt><dd>진행 ${c.doing} · 대기 ${c.waiting}</dd></div>
         <div><dt>최근 갱신</dt><dd>${c.updatedAt ? esc(D.timeAgo(c.updatedAt)) : '—'}</dd></div>
       </dl>
@@ -1155,9 +1275,11 @@ export class ParkUI {
 
   /* ── 이벤트 ── */
   onClick(e){
-    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-mpick-toggle],[data-receipt],[data-receipt-close],[data-collab-task],[data-more-msgs],[data-jump-new]');
+    const t = e.target.closest('[data-char],[data-cstrip],[data-task-toggle],[data-task-cycle],[data-task-del],[data-task-link],[data-filter],[data-monitor-clear],[data-msg-edit],[data-msg-del],[data-msg-conf],[data-msg-cancel],[data-att-pick],[data-att-del],[data-reply],[data-reply-cancel],[data-quote],[data-action],[data-zoom-image],[data-mention-toggle],[data-mpick-toggle],[data-receipt],[data-receipt-close],[data-collab-task],[data-more-msgs],[data-jump-new],[data-usage-report]');
     if (!t) return;
     const d = t.dataset;
+    /* v22 — 1탭 자기보고: 즉시 기록(라이브는 office/usage/status/{key}, 데모는 화면에만) */
+    if (d.usageReport){ this.reportUsage(d.key || '', d.usageReport); return; }
     if (d.mpickToggle !== undefined){
       /* v21: 한 줄 머리말을 누르면 칩 목록이 펼쳐지거나 접힌다 */
       this.setMentionOpen(this.bodyEl.querySelector('[data-mention-picker]').classList.contains('collapsed'));

@@ -293,7 +293,7 @@ export function dotDedupe(list){
 
 /* ── 상태 그릇 ── */
 export const S = {
-  assistants:{}, tasks:{}, messages:{}, notes:{}, limits:{}, presence:{},
+  assistants:{}, tasks:{}, messages:{}, notes:{}, limits:{}, presence:{}, usage:{},
   meta:{}, collab:null, handover:null, changelog:{}, handoffs:{}
 };
 export const store = {
@@ -345,7 +345,8 @@ let msgFamilies = [], msgParts = new Map(), msgStreams = new Map();
 let msgTotalKeys = 0, msgSeenKeys = null;
 
 /* 장면이 실제로 그리는 노드만 따로 구독한다(office/dashboard·zz_probe 같은 미사용 노드는 받지 않는다). */
-export const LIVE_NODES = ['assistants', 'tasks', 'collab', 'meta', 'presence', 'notes', 'limits', 'changelog', 'handoffs', 'handover'];
+/* v22: `usage`(상태 3값·자기보고·동의 원장·04:10 핑)를 구독 목록에 넣는다. */
+export const LIVE_NODES = ['assistants', 'tasks', 'collab', 'meta', 'presence', 'notes', 'limits', 'usage', 'changelog', 'handoffs', 'handover'];
 
 export function firebaseReady(){ return !!(window.firebase && window.firebase.database); }
 
@@ -383,7 +384,7 @@ export function applyNodes(obj){
 
 export function applyRoot(val){
   const root = val || {};
-  ['assistants','tasks','messages','notes','limits','presence','meta','changelog','handoffs'].forEach(k => { S[k] = root[k] || {}; });
+  ['assistants','tasks','messages','notes','limits','usage','presence','meta','changelog','handoffs'].forEach(k => { S[k] = root[k] || {}; });
   S.collab = root.collab || null;
   S.handover = root.handover || null;
   msgHasMore = Object.keys(S.messages || {}).length >= msgWindow;
@@ -1501,7 +1502,30 @@ export function loadDemo(){
       [dk]: { date: dk, topicKey: '신규자영업수익사업', title: '신규 자영업 수익사업 후보 3건 심층 조사', at: t - 2400000, by: '닷', status: '선정' }
     }
   };
-  applyRoot({ tasks, assistants, limits, messages, collab,
+  /* v22 — 사용량 상태 3값 데모: 동의 원장·자기보고·04:10 핑·리셋 경과 가정을 모두 보여 준다.
+     · 슈디: 동의 + 정상 보고 → 정상 · 코코볼: 동의 + 오늘 한도 보고 → 한도 도달(확정)
+     · 페페: 동의 + 어제 한도 보고 → 정상(가정 · 리셋 시각 경과)
+     · 닷·포포·슈슈·피티·궁디: 동의 원장 없음 → 미확인(동의 없음) */
+  const kst = new Date(t + 9 * 3600 * 1000);
+  const resetBase = Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate(), 4, 0) - 9 * 3600 * 1000;
+  const lastReset = t >= resetBase ? resetBase : resetBase - 86400000;
+  const usage = {
+    status: {
+      shudi: { key:'shudi', name:'슈디', state:'ok', at: t - 1200000, by:'대표님', source:'1탭 자기보고' },
+      cocoball: { key:'cocoball', name:'코코볼', state:'limit', at: t - 3600000, by:'코코볼', source:'자기보고' },
+      pepe: { key:'pepe', name:'페페', state:'limit', at: lastReset - 3600000, by:'페페', source:'자기보고' }
+    },
+    consent: {
+      shudi: { allowed:true, at: t - 86400000, by:'슈디' },
+      cocoball: { allowed:true, at: t - 86400000, by:'코코볼' },
+      pepe: { allowed:true, at: t - 86400000, by:'페페' }
+    },
+    ping: {
+      shudi: { at: lastReset + 600000, by:'슈디', source:'04:10 핑' },
+      cocoball: { at: lastReset + 600000, by:'코코볼', source:'04:10 핑' }
+    }
+  };
+  applyRoot({ tasks, assistants, limits, messages, collab, usage,
     presence: { demo1: { name:'대표님', room:'지휘실', at: t } } });
   store.mode = 'demo';
   store.connected = true;
