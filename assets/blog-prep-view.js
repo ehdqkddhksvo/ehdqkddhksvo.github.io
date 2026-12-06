@@ -14,7 +14,7 @@ import {
   extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION,
   PREP_MARK, PREP_STATE_PATH, PREP_MARK_LABEL, applyPrepState, normalizePrepState, prepStateObject,
   blankPrepMark, nextMarkStatus, summarizePrep, statusPostBody, safeStateId
-} from './blog-prep.js?v=24';
+} from './blog-prep.js?v=25';
 
 const LS_ENDPOINT = 'pickleBlogPrepEndpoint';
 const LS_STATE = 'pickleBlogPrepState';   /* 로그인 전·데모·오프라인 폴백 저장 */
@@ -60,6 +60,7 @@ export class BlogPrepView {
     this.showPublished = false;
     this.showOthers = false;
     this.showHidden = false;        /* 숨긴 원고도 필요하면 다시 보고 복원 */
+    this.openImgs = new Set();      /* v25 — 카드를 펼쳤을 때만 썸네일 6장을 불러온다(지연 로딩) */
     this.lastCopy = null;
     this.lastZip = null;
     this.mounted = false;
@@ -377,7 +378,10 @@ export class BlogPrepView {
         <button type="button" class="bp-btn" data-bp-copy="body" ${dis ? 'disabled' : ''}>본문 전체 복사</button>
         <button type="button" class="bp-btn" data-bp-copy="hashtags" ${dis ? 'disabled' : ''} ${it.hashtags.length ? '' : 'disabled'}>해시태그 복사</button>
       </div>
-      <div class="bp-imgs" data-bp-imgs>${imgs}</div>
+      ${this.openImgs.has(it.key)
+        ? `<button type="button" class="bp-imgtoggle imgs-open" data-bp-expand="${esc(it.key)}"><b>이미지 ${it.imageCount}/6</b> · 접기<span class="ar">▴</span></button>
+           <div class="bp-imgs" data-bp-imgs>${imgs}</div>`
+        : `<button type="button" class="bp-imgtoggle" data-bp-expand="${esc(it.key)}"><b>이미지 ${it.imageCount}/6</b> · 눌러서 불러오기<span class="ar">▾</span></button>`}
       <div class="bp-acts">
         <button type="button" class="bp-btn primary" data-bp-zip ${(!imgOk || dis) ? 'disabled' : ''}>${imgOk ? '이미지 6장 ZIP 저장' : '이미지 ' + it.imageCount + '/6 · ZIP 불가'}</button>
         <button type="button" class="bp-btn" data-bp-preview>6장 크게 보기</button>
@@ -413,8 +417,15 @@ export class BlogPrepView {
   }
 
   onClick(e){
-    const btn = e.target.closest('[data-bp-copy],[data-bp-zip],[data-bp-preview],[data-bp-setting],[data-bp-clear],[data-bp-zoom],[data-bp-setstatus],[data-bp-sethidden]');
+    const btn = e.target.closest('[data-bp-copy],[data-bp-zip],[data-bp-preview],[data-bp-setting],[data-bp-clear],[data-bp-zoom],[data-bp-setstatus],[data-bp-sethidden],[data-bp-expand]');
     if (!btn) return;
+    /* v25 — 카드 펼침: 이때만 이미지 6장을 요청한다(ZIP 은 원본 URL 을 직접 받는다) */
+    if (btn.hasAttribute('data-bp-expand')){
+      const key = btn.dataset.bpExpand;
+      if (this.openImgs.has(key)) this.openImgs.delete(key); else this.openImgs.add(key);
+      this.render();
+      return;
+    }
     if (btn.hasAttribute('data-bp-setting')){
       this._setOpen = !this._setOpen; this.render(); return;
     }
@@ -543,6 +554,7 @@ export class BlogPrepView {
 
   destroy(){
     this.closeZoom();
+    this.openImgs.clear();
     try {
       if (this._rtRef && this._rtCb) this._rtRef.off('value', this._rtCb);
     } catch (e) { /* */ }

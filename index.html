@@ -2,102 +2,59 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-<title>PICKLE OFFICE · 예은님 비서실</title>
-<meta name="theme-color" content="#141b21">
-<meta name="description" content="PICKLE OFFICE — 예은님 비서실의 실시간 실사 경마공원. 실제 업무 진행률로 비서 8인의 말이 달립니다.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23182028'/%3E%3Cpath d='M18 44V22c0-3 2-5 5-5h9c6 0 10 4 10 10s-4 10-10 10h-5v7z' fill='%23e8dcc2'/%3E%3Ccircle cx='45' cy='39' r='4' fill='%23c2a163'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="assets/park.css?v=24">
-<link rel="stylesheet" href="assets/park12.css?v=24">
-<script type="importmap">
-{ "imports": { "three": "./vendor/three.module.js" } }
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PICKLE OFFICE · 통합 관리센터</title>
+<meta name="theme-color" content="#12352A">
+<meta name="description" content="예은님 비서실 통합 관리센터 — 오늘 브리핑과 매장·인사·콘텐츠·자산·개인·신규사업 6개 영역.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%2312352A'/%3E%3Cpath d='M22 46V20h10c7 0 11 4.4 11 10.4S39 41 32 41h-4v5z' fill='%23FDFBF6'/%3E%3Ccircle cx='45' cy='40' r='4' fill='%23F3B26A'/%3E%3C/svg%3E">
+<style>
+/* 첫 페인트용 최소 토큰 — 나머지 스타일은 app.css */
+:root{--dg-900:#12352A;--dg-700:#1D5745;--dg-500:#2F7D63;--ivory-50:#FDFBF6;--ivory-100:#F7F2E8;
+  --ivory-200:#EFE8DA;--text:#1B2A24;--muted:#5F7169;--line:#E2DACB;--r:14px;
+  --font:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif}
+html[data-theme="dark"]{--ivory-50:#101613;--ivory-100:#161E1A;--ivory-200:#1E2823;--text:#EAF0EA;--muted:#A3B2A9;--line:#2A362F}
+html,body{margin:0;padding:0;background:var(--ivory-50);color:var(--text);font-family:var(--font);-webkit-text-size-adjust:100%}
+body{min-height:100dvh}
+#shell{opacity:0;transition:opacity .18s ease}
+html[data-ready="1"] #shell{opacity:1}
+.topbar{display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;max-width:760px;margin:0 auto}
+.brand{display:flex;align-items:baseline;gap:7px;min-width:0;flex:1}
+.brand b{font:800 15px/1.1 var(--font);letter-spacing:.06em;color:var(--dg-900)}
+html[data-theme="dark"] .brand b{color:#EAF0EA}
+.brand span{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbtn{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:36px;min-width:36px;padding:0 10px;
+  border-radius:999px;border:1px solid var(--line);background:var(--ivory-100);color:var(--text);font:600 11.5px/1 var(--font);cursor:pointer}
+.tbtn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tbtn.settok{background:var(--dg-900);color:#F6F0E2;border-color:var(--dg-900)}
+noscript{display:block;padding:24px;font-size:14px}
+</style>
+<link rel="stylesheet" href="assets/css/app.css?v=25">
+<script>
+/* 다크모드 — 첫 페인트 전에 적용해 깜빡임을 막는다. 시스템 설정 → 사용자가 고른 값 우선 */
+(function(){try{var t=localStorage.getItem('pickleTheme');var m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+document.documentElement.setAttribute('data-theme', t==='dark'||t==='light' ? t : (m?'dark':'light'));}catch(e){}})();
 </script>
 </head>
 <body>
-
-<div id="backdrop" aria-hidden="true"></div>
-
-<div id="stage">
-  <div id="mainPlates"></div>
-  <img id="interiorPlate" alt="" aria-hidden="true">
-  <div id="ground" aria-hidden="true"></div>
-  <canvas id="park" aria-label="PICKLE OFFICE 실시간 3D 경마공원"></canvas>
-  <div id="stageShade" aria-hidden="true"></div>
-  <div id="ivstage" aria-hidden="true"></div>
-</div>
-
-<div class="vignette" aria-hidden="true"></div>
-
-<header class="hud">
-  <div class="hud-brand">
-    <span class="wm">PICKLE OFFICE</span>
-    <i class="bar" aria-hidden="true"></i>
-  </div>
-  <div class="hud-right">
-    <div class="pill glass" id="hudPill">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
-      <span id="hudDate">12.03(목) 09:00</span>
-      <i class="div" aria-hidden="true"></i>
-      <span id="hudWx">☀︎ 파주 —</span>
-    </div>
-    <button class="gear glass" id="hudGear" type="button" aria-label="설정">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+<div id="shell">
+  <header class="topbar">
+    <div class="brand"><b>PICKLE OFFICE</b><span>통합 관리센터</span></div>
+    <a class="tbtn settok" href="https://chat.gonipro.app/" target="_blank" rel="noopener noreferrer" aria-label="셋톡 열기(새 탭)">
+      셋톡<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/></svg>
+    </a>
+    <button class="tbtn" id="themeBtn" type="button" aria-label="다크모드 전환" aria-pressed="false" title="다크모드 전환">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.4 8.4 0 0 1 9.5 3.5a8.6 8.6 0 1 0 11 11z"/></svg>
     </button>
-  </div>
-</header>
-
-<div id="flabels" aria-label="시설"></div>
-<div id="hits" aria-hidden="true"></div>
-<div id="iview" aria-hidden="true"></div>
-<div id="tossFx" aria-hidden="true"></div>
-<canvas id="wx" aria-hidden="true"></canvas>
-
-<header class="brand">
-  <div class="sb">예은님 비서실 · 실시간 경마공원</div>
-</header>
-
-<div id="hint">드래그 이동 · 휠/핀치 확대 · 시설과 말을 눌러 보세요</div>
-
-<button id="overviewBtn" type="button" hidden>전체 보기</button>
-<button id="loginChip" type="button" hidden>대표님 로그인</button>
-<div id="demoBadge" hidden>데모 데이터</div>
-
-<aside id="drawer" hidden aria-label="시설 상세">
-  <div class="dhead">
-    <div>
-      <div class="kicker" id="dKicker"></div>
-      <h2 id="dTitle"></h2>
-    </div>
-    <div class="dhead-acts">
-      <!-- v21 — PC 넓게 보기 토글(클럽하우스에서만 노출 · 모바일 숨김) -->
-      <button id="wideBtn" type="button" hidden aria-pressed="false">넓게 보기</button>
-      <button id="dClose" type="button" aria-label="닫기">×</button>
-    </div>
-  </div>
-  <!-- Issue #3 ⑦ — 모바일: 카드가 열린 채 다른 비서로 바로 전환하는 칩 띠(PC에서는 숨김) -->
-  <div id="cstrip" class="cstrip" role="group" aria-label="비서 전환" hidden></div>
-  <div id="dBody" class="dbody"></div>
-</aside>
-
-<div id="gate" hidden>
-  <div class="gcard" role="dialog" aria-modal="true" aria-labelledby="gTitle">
-    <div class="gmark" aria-hidden="true">P</div>
-    <h3 id="gTitle">대표님 로그인</h3>
-    <p>비서실 업무 데이터는 대표님 구글 계정으로만 열립니다.<br>로그인 전에는 공원만 둘러볼 수 있어요.</p>
-    <button id="googleLogin" type="button"><span class="gicon">G</span>Google 로그인</button>
-    <p class="gmsg" id="gateMsg" role="status"></p>
-    <button class="gclose" id="gateClose" type="button">둘러보기</button>
-  </div>
+    <button class="tbtn" id="authBtn" type="button" aria-label="로그인" aria-expanded="false">로그인</button>
+  </header>
+  <main id="main" tabindex="-1" aria-live="polite">
+    <p class="bootnote">관리센터를 준비하고 있습니다…</p>
+  </main>
+  <footer id="foot"></footer>
 </div>
-
 <div id="toast" role="status" aria-live="polite"></div>
-<span id="connNote" hidden></span>
-<div id="viewFade" aria-hidden="true"></div>
-
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-<script type="module" src="assets/park12.js?v=24"></script>
+<div id="modal" hidden></div>
+<noscript>이 화면은 자바스크립트가 필요합니다. 셋톡(https://chat.gonipro.app/)에서 업무를 요청해 주세요.</noscript>
+<script type="module" src="assets/js/boot.js?v=25"></script>
 </body>
 </html>

@@ -1,23 +1,46 @@
-<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>크레딧 · PICKLE OFFICE</title>
-<style>body{margin:0;padding:40px 22px;background:#14181c;color:#e9e5dc;font:14px/1.7 "Noto Sans KR",system-ui,sans-serif}main{max-width:720px;margin:0 auto}h1{font-size:20px;letter-spacing:.08em}h2{margin-top:28px;font-size:15px;color:#cbb98f}li{margin:4px 0}a{color:#9cc7dd}</style>
-</head><body><main>
-<h1>PICKLE OFFICE · 크레딧</h1>
-<h2>3D 모델</h2>
-<ul>
-<li>“Horse” by Quaternius — CC0 1.0 (Public Domain) · <a href="https://poly.pizza/m/qvTrSG9pZF">poly.pizza/m/qvTrSG9pZF</a></li>
-</ul>
-<h2>배경 이미지 (v12 실사 플레이트)</h2>
-<ul>
-<li>경마공원 항공 전경(낮·노을·밤)과 시설 내부 4종은 이 프로젝트에서 AI 이미지 생성 도구로 직접 만들었습니다 — 외부 스톡 사진 없음.</li>
-<li>텍스트·로고·워터마크가 없는 순수 배경 이미지이며, 3D 경주마의 트랙 좌표는 이 배경에서 실측했습니다.</li>
-</ul>
-<h2>텍스처 · 하늘</h2>
-<ul>
-<li>v11의 잔디·모래·석재·원목·콘크리트·유리 표면과 하늘은 코드로 절차 생성했습니다(외부 텍스처 없음). v12 화면은 배경 사진을 쓰고, 그림자·먼지 텍스처만 런타임에 그립니다.</li>
-</ul>
-<h2>소프트웨어</h2>
-<ul>
-<li>Three.js r160 (MIT) — <a href="https://threejs.org">threejs.org</a></li>
-</ul>
-</main></body></html>
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PICKLE OFFICE · 크레딧</title>
+<meta name="theme-color" content="#12352A">
+<style>
+:root{--dg:#12352A;--iv:#FDFBF6;--tx:#1B2A24;--mu:#5F7169;--ln:#E2DACB}
+@media (prefers-color-scheme: dark){:root{--iv:#101613;--tx:#EAF0EA;--mu:#A3B2A9;--ln:#2A362F}}
+body{margin:0;background:var(--iv);color:var(--tx);font:14px/1.65 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif}
+main{max-width:680px;margin:0 auto;padding:24px 18px 48px}
+h1{font-size:20px;letter-spacing:.04em;margin:0 0 4px;color:var(--dg)}
+@media (prefers-color-scheme: dark){h1{color:#EAF0EA}}
+h2{font-size:14px;margin:22px 0 6px}
+p,li{color:var(--tx);font-size:13px}
+.mu{color:var(--mu);font-size:12px}
+a{color:var(--dg)}
+ul{padding-left:18px}
+hr{border:0;border-top:1px solid var(--ln);margin:22px 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>PICKLE OFFICE</h1>
+  <p class="mu">예은님 비서실 · 초경량 통합 관리센터 (v25)</p>
+  <hr>
+  <h2>직접 만든 것</h2>
+  <ul>
+    <li>화면·아이콘·스타일 전부: 이 저장소의 HTML/CSS/JS 와 인라인 SVG. 외부 UI 라이브러리·아이콘 팩·웹폰트를 쓰지 않습니다.</li>
+    <li>블로그 발행 준비 화면의 ZIP 생성: 순수 JS <code>buildZip</code> (외부 라이브러리 없음, 무압축 ZIP).</li>
+  </ul>
+  <h2>외부 서비스</h2>
+  <ul>
+    <li>Firebase Realtime Database · Authentication (Google) — 로그인과 업무 상태</li>
+    <li>Google Apps Script · Google Sheets — 콘텐츠관리 시트 원고·이미지 중계(대표님 계정 권한으로 실행)</li>
+    <li>GitHub Pages — 정적 호스팅</li>
+    <li>NASA·기상 자료는 사용하지 않습니다. 날씨는 이 화면에 없습니다.</li>
+  </ul>
+  <h2>v24 이전 자산</h2>
+  <p>3D 경마공원·말 스프라이트·실사 플레이트 등은 v24(<code>main</code>)에 그대로 보존되어 있고, v25 화면에서는 내려받지 않습니다. 이 페이지가 참조하던 외부 모델(Quaternius Horse GLB)의 라이선스 표기는 저장소 이력(v24)에 남아 있습니다.</p>
+  <hr>
+  <p class="mu">문의·연결 요청은 셋톡(<a href="https://chat.gonipro.app/" target="_blank" rel="noopener noreferrer">chat.gonipro.app</a>)으로.</p>
+</main>
+</body>
+</html>
