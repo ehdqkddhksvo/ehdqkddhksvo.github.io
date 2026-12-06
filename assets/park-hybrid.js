@@ -8,11 +8,11 @@
      말의 위치·크기·방향은 플레이트에서 측정한 트랙 경로(TRACK_PATH)를 따른다.
    ───────────────────────────────────────────────────────────── */
 import * as THREE from 'three';
-import { computeEnvironment } from './park-sky.js?v=22';
+import { computeEnvironment } from './park-sky.js?v=23';
 import { HorseSprite, RES as SPRITE_RES, shadowImage, HORSE_H_M, sheetInfo,
   headingAngle2D, spriteWidth, frameCount as horseFrameCount, portraitFile,
   pickHorseAngle, prefetchHorseAngle, clearPrefetch, markFirstPaint
-} from './park12-horse.js?v=22';
+} from './park12-horse.js?v=23';
 import {
   STAGE, TRACK_PATH, HORSE_IDENTITY, HORSE_FALLBACK, LANES, LABEL_ANCHORS, laneOffsets,
   VIEWS, VIEW_FOCUS, HORSE_SCALE_K, LAP_SECONDS, SHADOW_LEN, COURSE_PATH,
@@ -21,7 +21,7 @@ import {
   COURSE_PPM_MIN, COURSE_RAIL_EDGE, courseTune,
   courseFormation, courseRows, courseFrontLanes, courseBackLanes, courseSlotOrder, CAM_V,
   COURSE_FENCE_BANDS
-} from './park12-data.js?v=22';
+} from './park12-data.js?v=23';
 
 const DEG = Math.PI / 180;
 const STATUS_CLASS = { '업무 진행':'work', '협업 중':'collab', '휴식':'rest', '출발 대기':'wait', '출발 준비':'wait', '토큰 소진':'off', '업무 완료':'done', '대기':'wait', '업무 대행':'dep', '진행률 미확인':'wait' };
@@ -1744,7 +1744,12 @@ export class HybridScene {
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', e => {
+      /* v23 — 드로어·모달·오버레이 위에서는 브라우저 기본 휠 스크롤을 막지 않는다.
+         (예전에는 body 리스너가 관리센터 드로어 위에서도 preventDefault 를 불러 목록이
+          내려가지 않았다. 휠 확대는 공원 화면(main) 위에서만 동작한다.) */
       if (this.view !== 'main') return;
+      const t = e.target;
+      if (t && t.closest && t.closest('button, a, input, textarea, select, label, #drawer, .dbody, .bp-zoom, .bp-mark, #gate, .gcard, #fdock, .ivwrap, .hud, .brand, #hint, [data-wheel-scroll]')) return;
       if (e.ctrlKey || Math.abs(e.deltaY) > 2){
         e.preventDefault();
         const k = Math.exp(-e.deltaY * 0.0016);

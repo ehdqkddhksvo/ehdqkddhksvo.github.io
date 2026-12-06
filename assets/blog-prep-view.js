@@ -11,10 +11,13 @@
    ───────────────────────────────────────────────────────────── */
 import {
   buildPrepList, copyPayload, fetchSheetPayload, demoPayload, imageFileName, zipNameFor,
-  extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION
-} from './blog-prep.js?v=22';
+  extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION,
+  PREP_MARK, PREP_STATE_PATH, PREP_MARK_LABEL, applyPrepState, normalizePrepState, prepStateObject,
+  blankPrepMark, nextMarkStatus, summarizePrep, statusPostBody, safeStateId
+} from './blog-prep.js?v=23';
 
 const LS_ENDPOINT = 'pickleBlogPrepEndpoint';
+const LS_STATE = 'pickleBlogPrepState';   /* 로그인 전·데모·오프라인 폴백 저장 */
 const CFG_URL = 'blog-prep.config.json';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,16 +31,35 @@ function shortDate(d){
   const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[2]}.${m[3]}` : String(d || '');
 }
+/* 목록 순서 — 준비 → 예약저장 → 준비 중 → 발행 완료 → 그 밖 */
+const RANK = { ready: 0, reserved: 1, preparing: 2, published: 3, unreviewed: 4, unclear: 5 };
 
 export class BlogPrepView {
-  constructor({ host, toast, dataUrl }){
+  constructor({ host, toast, dataUrl, deps }){
     this.host = host;
     this.toast = toast || (() => {});
     this.dataUrl = dataUrl || '';
+    this.deps = deps || {};
+    /* v23 — 밖에서 주입할 수 있게 열어 둔다(검증 하네스가 가짜 fetch·토큰으로 경로를 확인한다). */
+    this._fetch = this.deps.fetch || ((...a) => (typeof fetch === 'function'
+      ? fetch(...a) : Promise.reject(new Error('fetch 없음'))));
+    this._idToken = this.deps.idToken || (() => (typeof window !== 'undefined' && window.pickleIdToken
+      ? window.pickleIdToken() : Promise.resolve('')));
+    this._now = this.deps.now || (() => new Date().toISOString());
+    this.stateRoot = String(this.deps.stateRoot || '').replace(/\/+$/, '');   /* RTDB …/secure/blogPrepState */
+    this.statePath = this.deps.statePath || PREP_STATE_PATH;
+    this.who = this.deps.who || '대표님';
+    this.marks = new Map();
+    this.stateKind = 'none';        /* server | local | none */
+    this.stateNote = '';
+    this._rtRef = null; this._rtCb = null;
+    this._sheetWarned = false;
+    this.sheetSync = '';
     this.src = { kind: 'loading', label: '불러오는 중', rows: [] };
     this.list = buildPrepList([]);
     this.showPublished = false;
     this.showOthers = false;
+    this.showHidden = false;        /* 숨긴 원고도 필요하면 다시 보고 복원 */
     this.lastCopy = null;
     this.lastZip = null;
     this.mounted = false;
@@ -81,26 +103,159 @@ export class BlogPrepView {
 
   apply(payload, kind, detail){
     this.src = { kind, label: { demo: '데모 데이터', sheet: '시트 연동', unconfigured: '연동 대기', error: '불러오기 실패' }[kind] || kind, detail: detail || '' };
+    this.sheetEndpoint = kind === 'sheet' ? String(detail || '') : '';
     this.list = buildPrepList(payload || []);
-    this.render();
-    return this.list;
+    return this.loadMarks().then(() => {
+      this.render();
+      return this.list;
+    });
   }
 
-  /* ── 목록 필터 ── */
-  visible(){
-    /* 기본 = 발행 준비 + 준비 중(이미지 누락을 숨기지 않는다). 발행 완료·검수 전·확인 필요는 토글로만. */
-    const base = this.list.items.filter(it => it.state === ST.READY || it.state === ST.PREPARING);
-    if (this.showOthers) base.push(...this.list.items.filter(it => it.state === ST.UNREVIEWED || it.state === ST.UNCLEAR));
-    if (this.showPublished) base.push(...this.list.items.filter(it => it.state === ST.PUBLISHED));
-    const seen = new Set();
-    const rank = { ready: 0, preparing: 1, unreviewed: 2, unclear: 3, published: 4 };
-    return base.filter(it => (seen.has(it.key) ? false : (seen.add(it.key), true)))
-      .sort((a, b) => (rank[a.state] - rank[b.state]) || (b.date || '').localeCompare(a.date || '') || a.title.localeCompare(b.title, 'ko'));
+  /* ── 발행 체크 상태 읽기 ─────────────────────────────────
+     로그인 상태면 RTDB `/secure/blogPrepState`(auth != null 전용)를 먼저 읽고,
+     비로그인·데모·오프라인은 이 브라우저(localStorage)로 폴백한다. 서버 값이 기준이며
+     이 기기에만 있던 표시는 버리지 않고 남긴다. */
+  async loadMarks(){
+    this.marks = normalizePrepState(this._readLocalAll());
+    this.stateKind = this.marks.size ? 'local' : 'none';
+    this.stateNote = '';
+    const tok = await this._token();
+    this.loggedIn = !!tok;
+    if (!tok || !this.stateRoot) return this.marks;
+    try {
+      const r = await this._fetch(this.stateRoot + '.json?auth=' + encodeURIComponent(tok), { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const server = normalizePrepState(await r.json() || {});
+      const merged = new Map(server);
+      this.marks.forEach((v, k) => { if (!merged.has(k)) merged.set(k, v); });
+      this.marks = merged;
+      this.stateKind = 'server';
+      this._bindRealtime();
+    } catch (e) {
+      this.stateKind = 'local';
+      this.stateNote = '로그인 상태 저장소에 연결하지 못해 이 기기에 저장합니다';
+    }
+    return this.marks;
   }
+
+  /* 로그인 상태에서는 같은 노드를 실시간으로 따라간다(다른 기기에서 체크한 것도 합친다). */
+  _bindRealtime(){
+    if (this._rtRef) return;
+    const fb = typeof window !== 'undefined' ? window.firebase : null;
+    if (!fb || !fb.database) return;
+    try {
+      const ref = fb.database().ref(this.statePath);
+      const cb = snap => {
+        const server = normalizePrepState(snap.val() || {});
+        const merged = new Map(server);
+        this.marks.forEach((v, k) => { if (!merged.has(k)) merged.set(k, v); });
+        this.marks = merged;
+        this.stateKind = 'server';
+        this.render();
+      };
+      ref.on('value', cb);
+      this._rtRef = ref; this._rtCb = cb;
+    } catch (e) { /* 실시간 구독 불가 → REST/로컬 값으로 동작 */ }
+  }
+
+  async _token(){
+    try { return String(await this._idToken() || '').trim(); } catch (e) { return ''; }
+  }
+
+  _readLocalAll(){
+    try { const raw = localStorage.getItem(LS_STATE); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+
+  _writeLocalAll(){
+    try { localStorage.setItem(LS_STATE, JSON.stringify(prepStateObject(this.marks))); } catch (e) { /* 저장 불가 */ }
+  }
+
+  /* ── 체크 변경 ───────────────────────────────────────────
+     화면 먼저 반영 → 로그인이면 RTDB 저장, 아니면 localStorage.
+     Apps Script 시트 동기화(doPost)는 실패해도 조용히 안내만 한다. */
+  async markItem(item, patch){
+    if (!item) return null;
+    const key = item.key;
+    const prev = this.marks.get(key) || blankPrepMark(item.id || key);
+    const status = patch.status === undefined ? prev.status : nextMarkStatus(prev.status, patch.status);
+    const hidden = patch.hidden === undefined ? !!prev.hidden : !!patch.hidden;
+    const rec = { id: item.id || key, status, hidden, updatedAt: this._now(), updatedBy: this.who };
+    this.marks.set(key, rec);
+    this.render();
+    let saved = 'local';
+    const tok = await this._token();
+    if (tok && this.stateRoot){
+      try {
+        const url = this.stateRoot + '/' + encodeURIComponent(safeStateId(key)) + '.json?auth=' + encodeURIComponent(tok);
+        const r = await this._fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json;charset=utf-8' }, body: JSON.stringify(rec) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        saved = 'server';
+      } catch (e) { saved = 'local'; }
+    }
+    this._writeLocalAll();
+    this.stateKind = saved;
+    this.stateNote = saved === 'server' ? '' : (tok ? '서버 동기화에 실패해 이 기기에 저장했습니다' : '로그인 전이라 이 기기에만 저장했습니다');
+    this._postSheet(item, rec);
+    return rec;
+  }
+
+  /* Apps Script doPost — 시트 `콘텐츠관리` 행에 상태를 기록하는 훅. 배포 전·실패는 조용히 넘긴다. */
+  _postSheet(item, rec){
+    if (this._isDemo()) return;
+    const endpoint = this.sheetEndpoint || this._endpoint();
+    if (!endpoint) return;
+    const body = statusPostBody({
+      id: item.id || item.key, rowIndex: item.rowIndex, status: rec.status, hidden: rec.hidden, updatedAt: rec.updatedAt
+    });
+    let p;
+    try {
+      p = this._fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+    } catch (e) { p = Promise.reject(e); }
+    Promise.resolve(p).then(r => {
+      if (r && r.ok === false) throw new Error('HTTP ' + r.status);
+      this.sheetSync = 'ok';
+    }).catch(() => {
+      this.sheetSync = 'fail';
+      if (!this._sheetWarned){
+        this._sheetWarned = true;
+        this.toast('시트 동기화는 아직 준비 중입니다 · 화면 상태는 그대로 유지됩니다');
+      }
+    });
+  }
+
+  _isDemo(){
+    try {
+      return (typeof document !== 'undefined' && document.body.classList.contains('demo'))
+        || new URLSearchParams(location.search).get('demo') === '1';
+    } catch (e) { return false; }
+  }
+
+  /* ── 목록 필터 ──
+     기본 = 발행 준비 + 예약저장 + 준비 중(이미지 누락을 숨기지 않는다).
+     발행 완료(시트 근거 또는 화면 체크)·검수 전·확인 필요·숨긴 원고는 토글로만 보인다. */
+  visible(){
+    const applied = applyPrepState(this.list.items, this.marks);
+    return applied.filter(it => {
+      if (it.hidden && !this.showHidden) return false;
+      const st = it.viewState;
+      if (st === ST.PUBLISHED) return this.showPublished;
+      if (st === ST.UNREVIEWED || st === ST.UNCLEAR) return this.showOthers;
+      return st === ST.READY || st === ST.RESERVED || st === ST.PREPARING;
+    }).sort((a, b) => (RANK[a.viewState] - RANK[b.viewState])
+      || (b.date || '').localeCompare(a.date || '')
+      || a.title.localeCompare(b.title, 'ko'));
+  }
+
+  allApplied(){ return applyPrepState(this.list.items, this.marks); }
 
   counts(){
-    const c = this.list.counts;
-    return { ready: c.ready || 0, preparing: c.preparing || 0, published: c.published || 0, unreviewed: c.unreviewed || 0, unclear: c.unclear || 0, dupIds: c.dupIds || 0 };
+    const c = summarizePrep(this.allApplied());
+    return {
+      ready: c.ready, reserved: c.reserved, preparing: c.preparing,
+      published: c.published, unreviewed: c.other, unclear: 0,
+      other: c.other, hidden: c.hidden, total: c.total,
+      dupIds: this.list.counts.dupIds || 0
+    };
   }
 
   render(){
@@ -117,12 +272,15 @@ export class BlogPrepView {
         <div class="bp-counts" data-bp-counts>
           <span class="bp-cnt on"><b>${c.ready}</b> 발행 준비</span>
           <span class="bp-cnt"><b>${c.preparing}</b> 준비 중</span>
+          <span class="bp-cnt2" data-bp-count="reserved"><b>${c.reserved}</b> 예약저장</span>
           <span class="bp-cnt"><b>${c.published}</b> 발행 완료 <span class="bp-sub">기본 제외</span></span>
           <span class="bp-cnt"><b>${c.unreviewed + c.unclear}</b> 확인 필요</span>
         </div>
         <div class="bp-filters">
           <label class="bp-chk"><input type="checkbox" data-bp-filter="published" ${this.showPublished ? 'checked' : ''}> 발행 완료 포함</label>
           <label class="bp-chk"><input type="checkbox" data-bp-filter="others" ${this.showOthers ? 'checked' : ''}> 검수 전·확인 필요 포함</label>
+          <label class="bp-chk"><input type="checkbox" data-bp-filter="hidden" ${this.showHidden ? 'checked' : ''}> 숨긴 항목 포함${c.hidden ? ' (' + c.hidden + ')' : ''}</label>
+          <span class="bp-statenote" data-bp-statenote>${this.stateNoteHtml()}</span>
         </div>
       </div>
       <form class="bp-set" data-bp-setform ${this._setOpen ? '' : 'hidden'}>
@@ -155,7 +313,7 @@ export class BlogPrepView {
     if (this.src.kind === 'error'){
       return `<div class="bp-empty" data-bp-empty="error"><b>시트를 불러오지 못했습니다.</b><span>${esc(this.src.detail || '')} — 잠시 뒤 다시 시도해 주세요. 발행 상태를 추측해 채우지 않습니다.</span></div>`;
     }
-    if (!c.ready && !c.preparing && !c.published && !c.unreviewed && !c.unclear){
+    if (!c.ready && !c.preparing && !c.reserved && !c.published && !c.unreviewed && !c.unclear){
       return `<div class="bp-empty" data-bp-empty="none"><b>발행 준비 원고가 없습니다.</b><span>미발행·검수 완료 원고가 시트에 기록되면 여기에 나타납니다.</span></div>`;
     }
     return '';
@@ -165,15 +323,25 @@ export class BlogPrepView {
     const bits = ['네이버 자동 로그인·자동 입력·임시저장·자동 발행은 하지 않습니다. 복사한 제목·본문을 대표님이 직접 붙여넣고 발행합니다.'];
     if (this.src.kind === 'demo') bits.unshift('데모 데이터입니다 — 실제 콘텐츠관리 시트 원고가 아닙니다.');
     if (this.counts().dupIds) bits.push('같은 원고 ID 행 ' + this.counts().dupIds + '건은 한 건으로 합쳐 표시했습니다(삭제하지 않음).');
+    bits.push('발행완료·예약저장·숨기기는 이 화면의 표시만 바꿉니다. 시트 원고를 지우거나 발행하지 않습니다.');
     return bits.map(esc).join('<br>');
   }
 
+  stateNoteHtml(){
+    if (this.stateNote) return esc(this.stateNote);
+    if (this.stateKind === 'server') return '로그인 계정에 저장 · 다른 기기와 함께 반영';
+    if (this.stateKind === 'local') return '이 브라우저에 저장';
+    return '';
+  }
+
   cardHtml(it){
-    const st = it.state;
+    const st = it.viewState || it.state;
     const dis = st === ST.PUBLISHED;
     const imgOk = it.imageCount === IMAGE_SLOTS.length;
     const badge = `<span class="bp-badge st-${st}" data-bp-state="${st}">${st === ST.PREPARING ? '준비 중 · 이미지 ' + it.imageCount + '/6' : ST_LABEL[st]}</span>`;
     const dup = it.dupCount ? `<span class="bp-dup">중복 행 ${it.dupCount}건 병합</span>` : '';
+    const mk = it.mark || blankPrepMark(it.id || it.key);
+    const hiddenTag = it.hidden ? '<span class="bp-hidtag" data-bp-hidtag>숨김</span>' : '';
     const imgs = it.images.map(img => {
       const ext = img.url ? extOf(img.url) : '';
       const name = img.url ? imageFileName(img.slot, it.title, ext) : '';
@@ -188,12 +356,21 @@ export class BlogPrepView {
           <span class="bp-dl"><a href="${esc(img.url)}" download="${esc(name)}" data-bp-save="${img.slot}">저장</a><a href="${esc(img.url)}" target="_blank" rel="noopener noreferrer" data-bp-open="${img.slot}">열기</a></span>
         </figcaption></figure>`;
     }).join('');
-    return `<article class="bp-card" data-bp-item="${esc(it.key)}" data-bp-state="${st}">
+    return `<article class="bp-card${it.hidden ? ' is-hidden' : ''}" data-bp-item="${esc(it.key)}" data-bp-state="${st}" data-bp-mark="${esc(mk.status || '')}">
       <div class="bp-cardhead">
-        ${badge}${dup}
+        ${badge}${dup}${hiddenTag}
         <b class="bp-title" data-bp-title>${esc(it.title)}</b>
         <span class="bp-meta">${esc(it.id || '원고ID 없음')} · ${esc(shortDate(it.date) || '날짜 없음')} · ${esc(it.review || '검수 미기록')}${it.publishedUrl ? ' · <a href="' + esc(it.publishedUrl) + '" target="_blank" rel="noopener noreferrer">발행 URL</a>' : ''}</span>
         ${it.reasons.length ? `<span class="bp-why" data-bp-why>${esc(it.reasons.join(' · '))}</span>` : ''}
+      </div>
+      <div class="bp-mark" data-bp-marks>
+        <button type="button" class="bp-mk done${mk.status === PREP_MARK.DONE ? ' on' : ''}" data-bp-settarget="발행완료"
+          aria-pressed="${mk.status === PREP_MARK.DONE ? 'true' : 'false'}" data-bp-setstatus="발행완료" title="발행을 마쳤으면 체크(다시 누르면 해제)">✓ 발행완료</button>
+        <button type="button" class="bp-mk res${mk.status === PREP_MARK.RESERVED ? ' on' : ''}" data-bp-settarget="예약저장"
+          aria-pressed="${mk.status === PREP_MARK.RESERVED ? 'true' : 'false'}" data-bp-setstatus="예약저장" title="예약 발행으로 저장했으면 체크(다시 누르면 해제)">🕘 예약저장</button>
+        <button type="button" class="bp-mk hide" data-bp-sethidden="${it.hidden ? '0' : '1'}" data-bp-settarget=" 숨기기"
+          title="${it.hidden ? '숨김을 풀어 목록에 다시 보이기' : '이 원고를 기본 목록에서 숨기기'}'>${it.hidden ? '숨김 해제' : '목록에서 숨기기'}</button>
+        <span class="bp-mkstate" data-bp-markstate>${esc(PREP_MARK_LABEL[mk.status || ''] || '미체크')}</span>
       </div>
       <div class="bp-copy">
         <button type="button" class="bp-btn" data-bp-copy="title" ${dis ? 'disabled' : ''}>제목 복사</button>
@@ -220,6 +397,7 @@ export class BlogPrepView {
       if (!f) return;
       if (f.dataset.bpFilter === 'published') this.showPublished = !!f.checked;
       if (f.dataset.bpFilter === 'others') this.showOthers = !!f.checked;
+      if (f.dataset.bpFilter === 'hidden') this.showHidden = !!f.checked;
       this.render();
     });
     this.host.addEventListener('submit', async e => {
@@ -235,9 +413,9 @@ export class BlogPrepView {
   }
 
   onClick(e){
-    const btn = e.target.closest('[data-bp-copy],[data-bp-zip],[data-bp-preview],[data-bp-setting],[data-bp-clear],[data-bp-zoom]');
+    const btn = e.target.closest('[data-bp-copy],[data-bp-zip],[data-bp-preview],[data-bp-setting],[data-bp-clear],[data-bp-zoom],[data-bp-setstatus],[data-bp-sethidden]');
     if (!btn) return;
-    if (btn.dataset.bpSetting !== undefined && btn.hasAttribute('data-bp-setting')){
+    if (btn.hasAttribute('data-bp-setting')){
       this._setOpen = !this._setOpen; this.render(); return;
     }
     if (btn.hasAttribute('data-bp-clear')){
@@ -245,8 +423,23 @@ export class BlogPrepView {
       this._setOpen = false; this.toast('연동 주소를 지웠습니다'); this.load(); return;
     }
     const card = btn.closest('[data-bp-item]');
-    const item = card && this.list.items.find(x => x.key === card.dataset.bpItem);
+    const item = card && this.allApplied().find(x => x.key === card.dataset.bpItem);
     if (!item) return;
+    /* 발행 체크 · 예약저장 체크 · 숨기기 — 화면 먼저, 저장은 비동기 */
+    if (btn.hasAttribute('data-bp-setstatus')){
+      const clicked = btn.dataset.bpSetstatus;
+      this.markItem(item, { status: clicked }).then(rec => {
+        this.toast(!rec || !rec.status ? '체크를 해제했습니다' : clicked + ' 체크 · ' + (this.stateKind === 'server' ? '로그인 계정에 저장' : '이 브라우저에 저장'));
+      });
+      return;
+    }
+    if (btn.hasAttribute('data-bp-sethidden')){
+      const hide = btn.dataset.bpSethidden === '1';
+      this.markItem(item, { hidden: hide }).then(() => {
+        this.toast(hide ? '목록에서 숨겼습니다 · \'숨긴 항목 포함\'으로 다시 볼 수 있습니다' : '숨김을 해제했습니다');
+      });
+      return;
+    }
     if (btn.dataset.bpCopy){ this.doCopy(item, btn.dataset.bpCopy, btn); return; }
     if (btn.dataset.bpZoom !== undefined){ this.openZoom(item, btn.dataset.bpZoom); return; }
     if (btn.hasAttribute('data-bp-zip')){ this.downloadZip(item, btn); return; }
@@ -348,7 +541,13 @@ export class BlogPrepView {
     if (this._zoom){ this._zoom.remove(); this._zoom = null; }
   }
 
-  destroy(){ this.closeZoom(); }
+  destroy(){
+    this.closeZoom();
+    try {
+      if (this._rtRef && this._rtCb) this._rtRef.off('value', this._rtCb);
+    } catch (e) { /* */ }
+    this._rtRef = null; this._rtCb = null;
+  }
 }
 
-export { ST, ST_LABEL, BLOG_PREP_VERSION, IMAGE_SLOTS, NAVER_BLOG_URL };
+export { ST, ST_LABEL, BLOG_PREP_VERSION, IMAGE_SLOTS, NAVER_BLOG_URL, PREP_MARK };

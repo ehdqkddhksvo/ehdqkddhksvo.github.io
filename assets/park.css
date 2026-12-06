@@ -111,7 +111,7 @@ body.drawer-open #overviewBtn{right:448px}
 .dhead h2{margin:4px 0 0;font-size:20px;font-weight:700;letter-spacing:-.02em;color:#1b2329}
 #dClose{width:32px;height:32px;border-radius:50%;font-size:18px;line-height:1;color:#5b666e;background:rgba(29,36,42,.06)}
 #dClose:hover{background:rgba(29,36,42,.12)}
-.dbody{flex:1;overflow-y:auto;padding:16px 20px 22px;overscroll-behavior:contain;scrollbar-width:thin}
+.dbody{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 20px 22px;overscroll-behavior:contain;scrollbar-width:thin}
 .dbody::-webkit-scrollbar{width:8px}
 .dbody::-webkit-scrollbar-thumb{background:rgba(29,36,42,.16);border-radius:8px}
 

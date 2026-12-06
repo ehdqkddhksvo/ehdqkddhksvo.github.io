@@ -14,25 +14,138 @@
    헤더 이름은 아래 FIELD_ALIASES 별칭으로 흡수한다. 값은 전부 문자열로 본다.
    ───────────────────────────────────────────────────────────── */
 
-export const BLOG_PREP_VERSION = '17';
+export const BLOG_PREP_VERSION = '23';
 export const NAVER_BLOG_URL = 'https://blog.naver.com/';
 export const IMAGE_SLOTS = ['00', '01', '02', '03', '04', '05'];
 
 /* 화면 상태 — published 만 기본 목록에서 빠진다. unclear 는 '임의 완료 처리' 없이 별도 표시. */
 export const ST = {
   READY: 'ready',          /* 미발행 + 검수 완료 + 이미지 6장 → 기본 표시 */
+  RESERVED: 'reserved',    /* 대표님이 화면에서 '예약저장'으로 체크 → 목록에 남기고 상태만 표시 */
   PREPARING: 'preparing',  /* 미발행 + 검수 완료지만 이미지/본문 누락 → '준비 중' */
-  PUBLISHED: 'published',  /* 발행 완료(상태·URL·대표 체크) → 기본 제외, 기록 유지 */
+  PUBLISHED: 'published',  /* 발행 완료(상태·URL·대표 체크·화면 체크) → 기본 제외, 기록 유지 */
   UNREVIEWED: 'unreviewed',/* 발행 상태는 미발행이지만 검수 완료가 아님 → 기본 제외 */
   UNCLEAR: 'unclear'       /* 근거가 서로 어긋나거나 발행 상태가 비어 있음 → 완료로 단정하지 않음 */
 };
 export const ST_LABEL = {
   ready: '발행 준비',
+  reserved: '예약저장',
   preparing: '준비 중',
   published: '발행 완료',
   unreviewed: '검수 전',
   unclear: '확인 필요'
 };
+
+/* ── 대표님 화면 체크 (v23 · 발행완료 / 예약저장 / 숨기기) ─────────────
+   시트 원본은 읽기 전용 그대로 두고, 대표님이 화면에서 남긴 표시만
+   RTDB `/secure/blogPrepState/{safeId}` 또는 이 브라우저 저장소에 둔다.
+   상태 값은 두 가지뿐이며 서로 배타적이고, 같은 값을 다시 누르면 해제('')된다. */
+export const PREP_MARK = { DONE: '발행완료', RESERVED: '예약저장', NONE: '' };
+export const PREP_STATE_PATH = 'secure/blogPrepState';
+export const PREP_MARK_LABEL = { '발행완료': '발행완료', '예약저장': '예약저장', '': '미체크' };
+
+/* RTDB 키에는 . # $ [ ] / 와 제어문자를 쓸 수 없다 — 원고 ID 를 그대로 키로 쓰지 않는다. */
+export function safeStateId(key){
+  const s = String(key == null ? '' : key).trim();
+  if (!s) return 'row';
+  let out = encodeURIComponent(s).replace(/[.!~*'()]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  if (out.length > 200) out = out.slice(0, 200);
+  return out || 'row';
+}
+
+export function blankPrepMark(id){
+  return { id: String(id || ''), status: '', hidden: false, updatedAt: '', updatedBy: '' };
+}
+
+/* 저장된 1건 → 표준 레코드 (모르는 status 는 버린다) */
+export function normalizePrepMark(raw, fallbackId){
+  if (!raw || typeof raw !== 'object') return null;
+  const id = clean(raw.id || fallbackId || '');
+  const status = raw.status === PREP_MARK.DONE || raw.status === PREP_MARK.RESERVED ? raw.status : '';
+  const hidden = raw.hidden === true || keyOf(raw.hidden) === 'true';
+  if (!id && !status && !hidden) return null;
+  return { id, status, hidden, updatedAt: clean(raw.updatedAt || ''), updatedBy: clean(raw.updatedBy || '') };
+}
+
+/** 저장본(객체 맵 또는 배열) → Map(itemKey → mark) */
+export function normalizePrepState(raw){
+  const out = new Map();
+  if (!raw) return out;
+  if (Array.isArray(raw)) {
+    raw.forEach(rec => {
+      const m = normalizePrepMark(rec);
+      if (m && m.id) out.set(m.id, m);
+    });
+    return out;
+  }
+  if (typeof raw !== 'object') return out;
+  Object.keys(raw).forEach(k => {
+    const m = normalizePrepMark(raw[k], k);
+    if (m) out.set(m.id || k, m);
+  });
+  return out;
+}
+
+/** Map → 저장용 객체(safeId 키) */
+export function prepStateObject(marks){
+  const out = {};
+  const m = marks instanceof Map ? marks : normalizePrepState(marks);
+  m.forEach((rec, key) => { out[safeStateId(key)] = { ...blankPrepMark(rec.id || key), ...rec }; });
+  return out;
+}
+
+/* 같은 값을 다시 누르면 해제 · 다른 값은 갈아탄다(상호 배타) */
+export function nextMarkStatus(current, clicked){
+  const v = String(clicked || '');
+  if (v !== PREP_MARK.DONE && v !== PREP_MARK.RESERVED) return '';
+  return String(current || '') === v ? '' : v;
+}
+
+/* 화면에서 본 상태 — 화면 체크가 시트 판정보다 우선한다 */
+export function prepViewState(item, mark){
+  const status = mark && mark.status;
+  if (status === PREP_MARK.DONE) return ST.PUBLISHED;
+  if (status === PREP_MARK.RESERVED) return ST.RESERVED;
+  return (item && item.state) || ST.UNCLEAR;
+}
+
+/** 원고 목록 + 저장본 → 화면 목록(불변 · 원본 items 는 건드리지 않는다) */
+export function applyPrepState(items, marks){
+  const m = marks instanceof Map ? marks : normalizePrepState(marks);
+  return (items || []).map(it => {
+    const rec = m.get(it.key) || blankPrepMark(it.id || it.key);
+    return { ...it, mark: rec, hidden: !!rec.hidden, viewState: prepViewState(it, rec) };
+  });
+}
+
+/** 화면 카운터 — 화면 체크 반영(원고 삭제 없음) */
+export function summarizePrep(items){
+  const c = { total: 0, ready: 0, reserved: 0, preparing: 0, published: 0, other: 0, hidden: 0 };
+  (items || []).forEach(it => {
+    c.total++;
+    const st = it.viewState || it.state;
+    if (st === ST.READY) c.ready++;
+    else if (st === ST.RESERVED) c.reserved++;
+    else if (st === ST.PREPARING) c.preparing++;
+    else if (st === ST.PUBLISHED) c.published++;
+    else c.other++;
+    if (it.mark && it.mark.hidden) c.hidden++;
+  });
+  return c;
+}
+
+/* Apps Script doPost 로 보낼 본문 — 시트 `콘텐츠관리` 행에 상태를 남기는 훅 */
+export function statusPostBody({ id, rowIndex, status, hidden, updatedAt }){
+  const row = (rowIndex == null || rowIndex === '') ? null : Number(rowIndex);
+  return JSON.stringify({
+    action: 'updateBlogStatus',
+    id: String(id == null ? '' : id),
+    rowIndex: Number.isFinite(row) ? row : null,
+    status: String(status == null ? '' : status),
+    hidden: !!hidden,
+    updatedAt: String(updatedAt == null ? '' : updatedAt)
+  });
+}
 
 /* ── 헤더 별칭 (시트 표기가 바뀌어도 같은 열로 본다) ── */
 export const FIELD_ALIASES = {
@@ -236,6 +349,7 @@ export function buildPrepList(payload, opts = {}) {
       publishedCheck: rec.check,
       state: verdict.state,
       reasons: verdict.reasons,
+      rowIndex: rec.rowIndex == null ? null : rec.rowIndex,
       images: comp,
       missingImages: missing,
       imageCount: comp.length - missing.length,
@@ -266,6 +380,7 @@ export function toRecords(payload) {
         if (!it || typeof it !== 'object') { out.rejected.push('items[' + i + '] 형식 오류'); return; }
         const rec = normalizeRecord(it);
         if (!rec || (!rec.id && !rec.title)) { out.rejected.push('items[' + i + '] 원고 ID·제목 없음'); return; }
+        rec.rowIndex = null;   /* items 형식에는 시트 행 번호가 없다 */
         out.records.push(rec);
       });
       return { ...out, updatedAt };
@@ -289,6 +404,8 @@ export function toRecords(payload) {
     if (Array.isArray(row) && row.every(v => clean(v) === '')) return;
     const rec = normalizeRecord(row, header);
     if (!rec || (!rec.id && !rec.title)) { out.rejected.push('row ' + (i + 1) + ' 원고 ID·제목 없음'); return; }
+    /* 시트 실제 행 번호(머리글 1행) — Apps Script doPost 가 이 행을 고칠 수 있게 넘긴다 */
+    rec.rowIndex = (header.length ? 2 : 1) + i;
     out.records.push(rec);
   });
   return { ...out, header, updatedAt };

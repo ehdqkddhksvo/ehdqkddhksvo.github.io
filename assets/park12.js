@@ -4,16 +4,16 @@
    — 비서 8인(v14: 닷·궁디 포함)도 명단(D.CHARS)에서 그대로 들어온다.
    로그인 게이트·데모 모드·실시간 데이터 계약은 v11 그대로 유지한다.
    ───────────────────────────────────────────────────────────── */
-import * as D from './park-data.js?v=22';
-import { HybridScene } from './park-hybrid.js?v=22';
-import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=22';
-import { ParkUI } from './park-ui.js?v=22';
-import * as CL from './collab.js?v=22';
-import { BlogPrepView } from './blog-prep-view.js?v=22';
+import * as D from './park-data.js?v=23';
+import { HybridScene } from './park-hybrid.js?v=23';
+import { pickHorseAngle, pickAngleStable, pickCourseAngle, ANGLES as HORSE_ANGLES, horseImage, spriteWidthForCell, spriteMetrics, spriteWidth, portraitFile, idleFile, HORSE_ID, IDLE_HEAD, HEAD_DIR, specFor, imageLoadStats } from './park12-horse.js?v=23';
+import { ParkUI } from './park-ui.js?v=23';
+import * as CL from './collab.js?v=23';
+import { BlogPrepView } from './blog-prep-view.js?v=23';
 import { laneOffsets, courseLaneOffsets, STABLE_STALLS, stableOnFor, COURSE_TUNE, COURSE_FORMATION,
-  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=22';
+  courseRows, courseFrontLanes, courseBackLanes } from './park12-data.js?v=23';
 
-const APP_VER = '22';
+const APP_VER = '23';
 const qs = new URLSearchParams(location.search);
 const DEMO = qs.get('demo') === '1';
 const TOD = qs.get('tod') || 'auto';
@@ -122,12 +122,22 @@ $('ivstage').addEventListener('click', e => {
 });
 
 /* Issue #5 — 블로그 발행 준비 화면. 드로어를 다시 열 때마다 새로 만들지 않고
-   마지막 화면을 그대로 쓰되, 데이터는 열 때 한 번씩 다시 읽는다(시트 갱신 반영). */
+   마지막 화면을 그대로 쓰되, 데이터는 열 때 한 번씩 다시 읽는다(시트 갱신 반영).
+   v23 — 발행완료/예약저장/숨기기 체크는 로그인 상태에서 RTDB `/secure/blogPrepState`,
+   비로그인·데모는 localStorage 에 남긴다(상태 저장 경로는 park-data 의 DB 주소를 쓴다). */
 let blogPrep = null, blogPrepHost = null;
 function ensureBlogPrep(host){
   if (!blogPrep || blogPrepHost !== host){
     if (blogPrep) blogPrep.destroy();
-    blogPrep = new BlogPrepView({ host, toast: msg => ui.toast(msg) });
+    blogPrep = new BlogPrepView({
+      host,
+      toast: msg => ui.toast(msg),
+      deps: {
+        stateRoot: D.DB_URL + '/' + D.SECURE_ROOT + '/blogPrepState',
+        statePath: D.SECURE_ROOT + '/blogPrepState',
+        idToken: D.idToken
+      }
+    });
     blogPrepHost = host;
     if (window.__park) window.__park.blogPrep = blogPrep;
     blogPrep.load();
