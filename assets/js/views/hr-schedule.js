@@ -255,8 +255,9 @@ export async function mount(host, ctx){
     for (let i = 0; i < buf.length; i += step) bin += String.fromCharCode.apply(null, buf.subarray(i, i + step));
     const body = JSON.stringify({
       action: 'uploadHrSchedule',
+      key: cfg.key || '',
       filename: file.name,
-      mimeType: file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      mimeType: file.type || '',
       size: file.size,
       weekKeys,
       uploadedBy: ctx.user.email,
