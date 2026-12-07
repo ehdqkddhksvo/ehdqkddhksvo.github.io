@@ -18,11 +18,10 @@ export const AREAS = [
        원본 데이터는 삭제하지 않는다 — 비용 원본은 아래 STORE_COST_SOURCE 로 순익 내부 연동에 남긴다. */
     keywords: ['매출', '리뷰', '배민', '요기요', '도미노', '정산', '푸드코스트', '메뉴', '손익'],
     tabs: [
-      { id: 'sales', name: '매출', kind: 'none', src: 'sheets',
-        fields: { 'NET SALES': '정산값', 'TOTAL PIE': '정산값' },
-        need: '도미노 금촌점 정산 시트 · 탭 "매출" (일자 · NET SALES · TOTAL PIE)' },
-      { id: 'profit', name: '순익', kind: 'none', src: 'sheets', provider: 'profit',
-        need: '정산 시트 · 탭 "손익" (순익 · 재료비 · 인건비) + 탭 "비용"',
+      { id: 'sales', name: '매출', kind: 'partial', src: 'apps-script', provider: 'profit', module: 'store-profit',
+        need: '2026 손익계산파일(금촌점).xlsm 월별 시트(1월~12월) · /secure/driveConfig' },
+      { id: 'profit', name: '순익', kind: 'partial', src: 'apps-script', provider: 'profit', module: 'store-profit',
+        need: '2026 손익계산파일(금촌점).xlsm 월별 시트(매출 · 비용 · 순익) + 정산 시트 「비용」',
         costSource: 'cost' },
       { id: 'reviews', name: '리뷰', kind: 'linked', src: 'rtdb', provider: 'reviews' }
     ]
@@ -37,7 +36,8 @@ export const AREAS = [
     tabs: [
       { id: 'schedule', name: '근무표', kind: 'linked', src: 'rtdb', provider: 'schedule', module: 'hr-schedule',
         need: '엑셀 근무표 업로드(+ 업로드) · /secure/hr/schedules' },
-      { id: 'payroll', name: '급여', kind: 'none', src: 'sheets', need: '급여 시트 (직원 · 지급월 · 실지급액)' },
+      { id: 'payroll', name: '급여', kind: 'partial', src: 'apps-script', provider: 'payroll', module: 'hr-payroll',
+        need: '2026 손익계산파일(금촌점).xlsm 월별 시트 인건비(F8·F9·F22) · 직원별 급여는 근무표 + 별도 급여 자료' },
       { id: 'leave', name: '연차', kind: 'linked', src: 'rtdb', provider: 'leave', module: 'hr-leave',
         need: '근무표 직원 목록 + 연차 기록(/secure/hr/leave)' },
       { id: 'bonus', name: '상여', kind: 'linked', src: 'rtdb', provider: 'bonus', module: 'hr-bonus',
