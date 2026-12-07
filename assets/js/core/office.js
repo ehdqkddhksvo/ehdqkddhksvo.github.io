@@ -2,7 +2,7 @@
    core/office.js — 기존 업무 전달 경로 보존 (Issue #8: 입력창은 없애되 경로는 폐기 금지)
    ─────────────────────────────────────────────────────────────
    대표 화면에서 큰 업무 입력창·클럽하우스는 제거했지만, 셋톡↔피티 전달이 실제로
-   확인되기 전까지 기존 전달 경로를 코드로 남긴다. 화면에는 연결하지 않는다
+   확인되기 전까지 기존 전달 경로를 코드로 남긴다. 클럽하우스(구 톡톡)는 동일한 경로를 사용한다
    (window.__office.write / sendMessage 로만 접근 — QA·비상 전달용).
 
    · write(path, value)      : /office/{path} 에 쓰기(기존 write() 와 같은 동작)
@@ -44,7 +44,70 @@ export function parseMentions(text){
 }
 export function hasMention(text, name){ return parseMentions(text).includes(name); }
 
-/* QA·비상 전달용 핸들 — 화면 어디에도 입력창을 두지 않는다. */
+// v24 클럽하우스의 비서 키와 표시 이름.
+export const CEO_NAME = '대표님';
+export const CHAT_TARGETS = Object.freeze({
+  popo: '포포', shushu: '슈슈', shudi: '슈디', piti: '피티',
+  pepe: '페페', cocoball: '코코볼', dot: '닷', gungdi: '궁디'
+});
+
+export function chatReceipts(message){
+  const storedTargets = Array.isArray(message.targets) ? message.targets : [];
+  const names = Object.values(CHAT_TARGETS);
+  const targets = storedTargets.filter(target => names.includes(target) || Object.hasOwn(CHAT_TARGETS, target));
+  if (!targets.length) return [];
+  return Object.entries(CHAT_TARGETS).filter(([key, name]) => targets.includes(key) || targets.includes(name))
+    .map(([key, name]) => {
+      const receipt = message.acks?.[key] || message.acks?.[name];
+      const at = receipt?.confirmedAt;
+      const hasReceipt = receipt?.source === 'assistant' && (receipt.by === name || receipt.key === key) &&
+        Number.isFinite(at) && at > 0;
+      return { name, hasReceipt };
+    });
+}
+
+/* 클럽하우스 메시지 관리 — 기존 노드(/office/messages/{id})만 고친다.
+   삭제는 기록을 지우지 않고 deletedAt 으로 내용만 가린다(대화 순서·수신 기록 보존). */
+export async function patchMessage(id, patch){
+  const key = String(id || '').trim();
+  if (!key) throw new Error('메시지 ID가 없습니다');
+  if (!patch || typeof patch !== 'object' || !Object.keys(patch).length) throw new Error('바꿀 내용이 없습니다');
+  return db().ref(OFFICE_ROOT + '/messages/' + key).update(patch);
+}
+
+export async function deleteMessage(id, by = CEO_NAME){
+  return patchMessage(id, { deletedAt: Date.now(), deletedBy: by });
+}
+
+export async function setMessageConfirmed(id, on, by = CEO_NAME){
+  return patchMessage(id, {
+    confirmed: !!on,
+    confirmedAt: on ? Date.now() : null,
+    confirmedBy: on ? by : null
+  });
+}
+
+export async function sendChatMessage(by, text, reply){
+  const body = String(text).trim();
+  if (!body) throw new Error('메시지를 입력하세요.');
+  const names = Object.values(CHAT_TARGETS);
+  const mentions = parseMentions(body).map(name => name.toLowerCase());
+  const targetsAll = mentions.some(name => ['전체', '모두', 'all', 'everyone'].includes(name));
+  const selected = names.filter(name => mentions.includes(name) ||
+    mentions.some(mention => Object.hasOwn(CHAT_TARGETS, mention) && CHAT_TARGETS[mention] === name));
+  const record = {
+    by, from: by, text: body, at: Date.now(), room: '회의실',
+    targets: targetsAll || !selected.length ? names : selected,
+    targetsAll, kind: targetsAll || selected.length ? 'work' : 'chat'
+  };
+  if (reply) Object.assign(record, {
+    replyTo: reply.key, replyToId: reply.key,
+    replyToAuthor: reply.author, replyToText: reply.text, replyToAttachment: !!reply.attachment
+  });
+  await write('messages/' + newId(), record);
+}
+
+/* QA·비상 전달용 핸들. */
 if (typeof window !== 'undefined'){
   window.__office = Object.assign(window.__office || {}, { write, sendMessage, parseMentions, newId });
 }

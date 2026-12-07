@@ -53,9 +53,10 @@ function html(ui, ctx){
       ${blockConfirm(ui, b, ctx)}
       ${blockResults(ui, b, ctx)}
     </div>
-    <section class="section"><h2>6개 영역</h2><p>하위 탭 ${TAB_TOTAL}개</p>
+    <section class="section"><h2>메인 영역</h2><p>하위 탭 ${TAB_TOTAL}개</p>
       <span class="right">${ui.tasks.length ? '업무 ' + ui.tasks.length + '건 기준' : ''}</span></section>
-    <div class="grid6" data-cards>${AREAS.map(a => card(a, ui, ctx)).join('')}</div>
+    <div class="grid6" data-cards>${AREAS.map(a => card(a, ui, ctx)).join('')}
+      <a class="acard chat-card" href="#/chat"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8"/></svg></span><span class="nm">클럽하우스</span><span class="tabs">회의실 지시창</span><span class="val">대표님 + 비서 8명 · 실시간 대화</span></a></div>
     <p class="footnote" style="margin-top:12px">수치·일정은 원본(시트·RTDB)에 있는 값만 표시합니다. 연결되지 않은 영역은 숫자 대신 ‘미연동’으로 표시하고 필요한 연동을 함께 적습니다.</p>
   `;
 }
@@ -66,7 +67,6 @@ function signin(ctx){
     <p>업무·매출·원고는 허용된 구글 계정으로만 열립니다. 로그인 전에는 화면 구조만 볼 수 있어요.</p>
     <div class="btnrow">
       <button class="btn primary" type="button" data-login>Google 로그인</button>
-      <a class="btn ghost" href="https://chat.gonipro.app/" target="_blank" rel="noopener noreferrer">셋톡 열기 ↗</a>
     </div>
   </div>`;
 }

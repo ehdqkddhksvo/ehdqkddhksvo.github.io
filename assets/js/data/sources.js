@@ -137,4 +137,3 @@ export function areaStatus(a){
   return 'none';
 }
 export const KIND_LABEL = { linked: '연동', partial: '일부 연동', none: '미연동' };
-export const SETTOK = 'https://chat.gonipro.app/';

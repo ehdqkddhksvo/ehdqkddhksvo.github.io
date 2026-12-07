@@ -12,7 +12,7 @@ import { releaseAll, clearCache, activeCount, activeKeys, stats } from './core/s
 import './core/office.js';
 import { toast } from './ui/toast.js';
 
-const APP_VER = '29';
+const APP_VER = '31';
 const $ = s => document.querySelector(s);
 const state = { user: null, route: null, view: null, sdkError: '', sdkReady: false, lastVer: '' };
 
@@ -31,6 +31,7 @@ function toggleTheme(){ applyTheme(themeNow() === 'dark' ? 'light' : 'dark'); }
 /* ── 라우터 ── */
 export function parseHash(hash){
   const h = String(hash || '').replace(/^#/, '');
+  if (/^\/chat\/?$/.test(h)) return { name: 'chat' };
   const m = h.match(/^\/a\/([a-z]+)(?:\/([a-z0-9-]+))?\/?$/i);
   if (m) return { name: 'area', area: m[1].toLowerCase(), tab: (m[2] || '').toLowerCase() };
   return { name: 'home' };
@@ -43,16 +44,17 @@ function isDirty(){
   try { return dirtyFn ? !!dirtyFn() : false; } catch (e) { return false; }
 }
 function goHome(){
-  if (parseHash(location.hash).name !== 'area') return;
+  if (parseHash(location.hash).name === 'home') return;
   if (isDirty() && !window.confirm('저장하지 않은 입력이 있습니다. 홈으로 이동할까요?')) return;
   navigate({ name: 'home' });
 }
 function syncHomeBtn(route){
   const b = $('#homeBtn');
-  if (b) b.hidden = !(route && route.name === 'area');
+  if (b) b.hidden = !(route && route.name !== 'home');
 }
 
 function hrefFor(route){
+  if (route.name === 'chat') return '#/chat';
   if (route.name === 'area') return '#/a/' + route.area + (route.tab ? '/' + route.tab : '');
   return '#/';
 }
@@ -82,7 +84,6 @@ function footer(){
   const off = typeof navigator !== 'undefined' && navigator.onLine === false;
   f.innerHTML = `<span>PICKLE OFFICE v${APP_VER}</span>
     <a href="credits.html">크레딧</a>
-    <a href="https://chat.gonipro.app/" target="_blank" rel="noopener noreferrer">셋톡</a>
     ${off ? '<span data-offline style="color:var(--warn);font-weight:700">오프라인 · 저장된 값</span>' : ''}
     <span id="footSync">${state.user ? '로그인 ' + state.user.email : '로그인 전'}</span>`;
 }
@@ -181,6 +182,8 @@ async function doRender(){
     route,
     navigate,
     toast,
+    login: doLogin,
+    logout: doLogout,
     setDirty,
     appVersion: APP_VER,
     offline: typeof navigator !== 'undefined' && navigator.onLine === false
@@ -188,7 +191,8 @@ async function doRender(){
 
   let mod;
   try {
-    mod = route.name === 'area' ? await import('./views/area.js') : await import('./views/briefing.js');
+    if (route.name === 'chat') mod = await import('./views/chat.js');
+    else mod = route.name === 'area' ? await import('./views/area.js') : await import('./views/briefing.js');
   } catch (e) {
     main.innerHTML = `<div class="state error"><span class="k">화면을 불러오지 못했습니다</span><p>${String(e.message || e)}</p></div>`;
     return;
@@ -228,8 +232,13 @@ function boot(){
     else loginSheet('');
   });
   window.addEventListener('hashchange', render);
-  window.addEventListener('online', () => { document.body.classList.remove('offline'); footer(); render(); });
-  window.addEventListener('offline', () => { document.body.classList.add('offline'); footer(); render(); });
+  function updateNetwork(offline){
+    document.body.classList.toggle('offline', offline);
+    footer();
+    if (parseHash(location.hash).name !== 'chat') render();
+  }
+  window.addEventListener('online', () => updateNetwork(false));
+  window.addEventListener('offline', () => updateNetwork(true));
   window.addEventListener('scroll', () => {
     const bar = document.querySelector('.topbar');
     if (bar) bar.classList.toggle('stuck', window.scrollY > 4);
@@ -237,7 +246,7 @@ function boot(){
 
   const initial = parseHash(location.hash);
   syncHomeBtn(initial);
-  if (location.hash && initial.name !== 'area') history.replaceState(null, '', '#/');
+  if (location.hash && initial.name === 'home') history.replaceState(null, '', '#/');
   if (initial.name === 'area' && !['store', 'people', 'content', 'asset', 'life', 'biz'].includes(initial.area)){
     history.replaceState(null, '', '#/');
   }

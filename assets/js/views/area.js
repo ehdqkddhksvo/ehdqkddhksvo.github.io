@@ -10,7 +10,7 @@
 import { watch, release, once } from '../core/store.js';
 import { DB_URL } from '../core/fb.js';
 import { TASK_WINDOW, TASK_STATUSES, STATUS_LABEL, taskStatusCounts, tasksByStatus, taskLine, latestSchedule, reviewsOf, keywordsOf, shortsOf, weekLabel, shiftLabel, shiftClass, scheduleTodayIndex } from '../data/office.js';
-import { areaOf, tabOf, areaStatus, KIND_LABEL, SETTOK, STORE_COST_SOURCE } from '../data/sources.js';
+import { areaOf, tabOf, areaStatus, KIND_LABEL, STORE_COST_SOURCE } from '../data/sources.js';
 import { stateBox } from '../ui/state.js';
 import { esc, kstDateTime, WEEKDAYS, shiftDate, dash } from '../core/format.js';
 
@@ -176,8 +176,7 @@ function drawPanel(el, area, tab, ui, ctx){
 function unlinkedPanel(area, tab, ui, ctx){
   const need = tab.need || '원본 시트';
   return `<div class="card"><h3>${esc(tab.name)}</h3><p class="sub">${esc(area.name)} · ${esc(tab.fields ? Object.keys(tab.fields).join(' · ') : '원본 값만 표시')}</p></div>
-    ${stateBox('none', { sub: '이 탭의 원본이 아직 연결되지 않았습니다. 숫자를 추정해 채우지 않습니다.', need })}
-    <div class="btnrow"><a class="btn sm ghost" href="${SETTOK}" target="_blank" rel="noopener noreferrer">셋톡에서 연결 요청 ↗</a></div>`;
+    ${stateBox('none', { sub: '이 탭의 원본이 아직 연결되지 않았습니다. 숫자를 추정해 채우지 않습니다.', need })}`;
 }
 
 /* 매장 > 순익 — 「비용」 탭은 화면에서 뺐지만 비용 원본은 순익 계산 입력으로 남긴다(내부 연동 유지).
@@ -193,8 +192,7 @@ function profitPanel(tab, ctx){
       <ul class="rows" style="margin-top:8px"><li class="row">
         <div class="body"><b>비용 합계</b><p>${esc(cost.need)}</p></div>
         <div class="side"><span class="pill doing">계산 입력</span></div></li></ul>
-    </div>
-    <div class="btnrow"><a class="btn sm ghost" href="${SETTOK}" target="_blank" rel="noopener noreferrer">셋톡에서 연결 요청 ↗</a></div>`;
+    </div>`;
 }
 
 function reviewsPanel(ui, tab, ctx){

@@ -28,7 +28,7 @@ html[data-theme="dark"] .brand b{color:#EAF0EA}
 .tbtn.settok{background:var(--dg-900);color:#F6F0E2;border-color:var(--dg-900)}
 noscript{display:block;padding:24px;font-size:14px}
 </style>
-<link rel="stylesheet" href="assets/css/app.css?v=29">
+<link rel="stylesheet" href="assets/css/app.css?v=31">
 <script>
 /* 다크모드 — 첫 페인트 전에 적용해 깜빡임을 막는다. 시스템 설정 → 사용자가 고른 값 우선 */
 (function(){try{var t=localStorage.getItem('pickleTheme');var m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -42,9 +42,6 @@ document.documentElement.setAttribute('data-theme', t==='dark'||t==='light' ? t 
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10.5V19h11v-8.5"/></svg><span>홈</span>
     </button>
     <div class="brand"><b>PICKLE OFFICE</b><span>통합 관리센터</span></div>
-    <a class="tbtn settok" href="https://chat.gonipro.app/" target="_blank" rel="noopener noreferrer" aria-label="셋톡 열기(새 탭)">
-      셋톡<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/></svg>
-    </a>
     <button class="tbtn" id="themeBtn" type="button" aria-label="다크모드 전환" aria-pressed="false" title="다크모드 전환">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.4 8.4 0 0 1 9.5 3.5a8.6 8.6 0 1 0 11 11z"/></svg>
     </button>
@@ -57,7 +54,7 @@ document.documentElement.setAttribute('data-theme', t==='dark'||t==='light' ? t 
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" hidden></div>
-<noscript>이 화면은 자바스크립트가 필요합니다. 셋톡(https://chat.gonipro.app/)에서 업무를 요청해 주세요.</noscript>
-<script type="module" src="assets/js/boot.js?v=29"></script>
+<noscript>이 화면은 자바스크립트가 필요합니다.</noscript>
+<script type="module" src="assets/js/boot.js?v=31"></script>
 </body>
 </html>

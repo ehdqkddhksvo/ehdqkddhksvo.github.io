@@ -1,6 +1,5 @@
 /* ui/state.js — 4상태 + 오프라인 공통 상자. 문구는 고정(Issue #8 §상태 문구). */
 import { esc } from '../core/format.js';
-import { SETTOK } from '../data/sources.js';
 
 const ICON = {
   none: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6"/><path d="M8 8H6a4 4 0 0 0 0 8h2"/><path d="M16 16h2a4 4 0 0 0 0-8h-2"/><path d="M4 4l16 16" stroke-dasharray="2 3"/></svg>',
@@ -31,10 +30,6 @@ export function stateBox(kind, opts = {}){
   return `<div class="state ${k}" data-state="${k}">
     <span class="k">${ICON[k]}${TITLE[k]}</span>${sub}${need}${act}
   </div>`;
-}
-
-export function settokLink(label = '셋톡에서 연결 요청'){
-  return `<div class="btnrow"><a class="btn sm ghost" href="${SETTOK}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a></div>`;
 }
 
 export function offlineNote(lastAt){

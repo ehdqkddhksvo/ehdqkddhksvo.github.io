@@ -22,6 +22,12 @@ const PLACEHOLDER = /^(대행비|근무자\s*\d*|직원|관리자|신입|C\.?S\.
 /* 직원 이름이 아닌 집계·정산 줄(인건비·근무인원·부릉/쿠팡 정산·LABOR·%) */
 const NOT_NAME = /(인건비|인원|LABOR|합계|소계|%)/i;
 const NUM_ERR = /^#(VALUE|REF|DIV\/0|N\/A|NAME\?|NUM!|NULL!)/i;
+/* 전달 제외 항목 — 대표 지시(2026-12-08): 근무표 엑셀을 전달할 때 '부릉' 항목은 뺀다.
+   부릉(배달대행) 정산·명단 줄은 직원이 아니므로 이름·섹션 어느 쪽에 있어도 제외한다. */
+const EXCLUDED_NAME = /부릉/i;
+export function isExcludedName(value){
+  return EXCLUDED_NAME.test(String(value == null ? '' : value).replace(/\s+/g, ''));
+}
 
 function nameOk(s){
   const t = String(s || '').trim();
@@ -180,6 +186,7 @@ export function parseSheetWeek(rows, sheetName){
     const end = hi + 1 < headers.length ? headers[hi + 1] : rows.length;
     const label = String(cell(rows, start, 0) || '').trim();
     const section = SECTION_LABEL[label] || label || '직원';
+    if (isExcludedName(section)){ out.skipped.push({ row: start + 1, name: label, why: '전달 제외 항목(부릉)' }); continue; }
     if (!out.sections.includes(section)) out.sections.push(section);
     for (let r = start + 2; r < end; r++){
       const rawName = String(cell(rows, r, 0) || '').trim();
@@ -188,6 +195,7 @@ export function parseSheetWeek(rows, sheetName){
       if (String(cell(rows, r, 3) || '').trim() === 'Mon') continue;
       const { name, role } = splitName(rawName);
       if (!name || !nameOk(name)) continue;
+      if (isExcludedName(rawName) || isExcludedName(name)){ out.skipped.push({ row: r + 1, name, why: '전달 제외 항목(부릉)' }); continue; }
       /* 메인 행: A=이름 / 보조 행(다음 행): C='휴식제외 전체근무시간' */
       const helper = String(cell(rows, r + 1, 2) || '').replace(/\s+/g, '');
       const days = [];
@@ -286,7 +294,7 @@ export function parseScheduleWorkbook(sheets){
 export function mergeWeekUpload(parsed, existing){
   const prevRows = existing && Array.isArray(existing.rows) ? existing.rows : [];
   const diff = { added: [], updated: [], unchanged: [], missing: [], certKept: [] };
-  const rows = parsed.rows.map(r => {
+  const rows = parsed.rows.filter(r => r && !isExcludedName(r.name)).map(r => {
     const old = prevRows.find(p => p && p.name === r.name) || null;
     const days = r.days.map(d => d && d.in && d.out ? d.in + '-' + d.out : (d && d.in ? d.in + '-' : ''));
     /* 저장은 근무표·시간·보건증 만료일만 — 시급/급여(T·U·W열)는 급여 원본과 이중 저장하지 않는다 */
@@ -303,6 +311,7 @@ export function mergeWeekUpload(parsed, existing){
   });
   for (const p of prevRows){
     if (!p || !p.name) continue;
+    if (isExcludedName(p.name) || isExcludedName(p.section)) continue;   /* 부릉 항목은 남기지 않는다 */
     if (parsed.rows.some(r => r.name === p.name)) continue;
     diff.missing.push(p.name);
     rows.push({

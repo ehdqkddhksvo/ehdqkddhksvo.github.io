@@ -6,6 +6,7 @@
    · /secure/weeklySchedules (기존 원본 — 비어 있을 때만 참고)
    ───────────────────────────────────────────────────────────── */
 import { once } from '../core/store.js';
+import { isExcludedName } from '../hr/schedule-import.js';
 
 export async function loadSchedules(){
   let v = null, err = '';
@@ -34,7 +35,10 @@ export async function loadSchedules(){
 }
 
 export function normalizeWeek(week, rec, source){
-  const rows = (Array.isArray(rec.rows) ? rec.rows : []).filter(r => r && r.name).map(r => ({
+  const stored = Array.isArray(rec.rows) ? rec.rows : [];
+  /* 부릉(배달대행) 정산·명단 줄은 예전에 저장된 기록에 있어도 화면·집계·전달에서 뺀다. */
+  const kept = stored.filter(r => r && r.name && !isExcludedName(r.name) && !isExcludedName(r.section));
+  const rows = kept.map(r => ({
     name: String(r.name),
     role: r.role || '',
     section: r.section || '직원',
@@ -43,7 +47,7 @@ export function normalizeWeek(week, rec, source){
     certExpiry: String(r.certExpiry || ''),
     wage: r.wage == null ? null : Number(r.wage)
   }));
-  const counts = Array.isArray(rec.counts) && rec.counts.length === 7 ? rec.counts
+  const counts = Array.isArray(rec.counts) && rec.counts.length === 7 && kept.length === stored.length ? rec.counts
     : [0, 1, 2, 3, 4, 5, 6].map(i => rows.filter(r => isWorking(r.days[i])).length);
   return {
     week, weekEnd: rec.weekEnd || weekEndOf(week), rows, counts,
