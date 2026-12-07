@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────
-   PICKLE OFFICE · 초경량 통합 관리센터 (v26 · Issue #8)
+   PICKLE OFFICE · 초경량 통합 관리센터 (v27 · Issue #8)
    딥그린 + 아이보리 + 영역별 파스텔 · 시스템 폰트 · SVG/CSS 중심
    390px 우선, 다크모드(시스템 + 수동 토글), 웹폰트·이미지 0장
    ───────────────────────────────────────────────────────────── */
@@ -214,8 +214,33 @@ html[data-theme="dark"] .row .who{color:#B9E2CE}
 .state.offline{border-style:solid;border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
 .state.offline .k{color:var(--warn)}
 
+/* ── 상단 🏠 홈 버튼 (관리센터 화면에서만 보인다) ──
+   시각은 작게(높이 34px), 누를 수 있는 영역은 44px 이상으로 넓힌다. */
+.tbtn.home{position:relative;height:34px;padding:0 9px;gap:3px;font-size:11.5px}
+.tbtn.home::before{content:"";position:absolute;inset:-5px -3px;border-radius:999px}
+.tbtn.home[hidden]{display:none}
+.tbtn.home svg{width:15px;height:15px}
+
+/* ── 업무 4상태 한 줄 요약 (대기중·진행중·보류·완료) ──
+   기본 접힘. 상태 칩을 누를 때만 상세 목록이 펼쳐진다. */
+.tsum{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 2px 0;margin-top:2px}
+.tsum .lbl{font:700 11px/1 var(--font);color:var(--muted)}
+.tsum .tstats{display:flex;gap:4px;flex-wrap:wrap}
+.tstat{position:relative;display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:0 9px;
+  border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--muted);
+  font:600 10.5px/1 var(--font);cursor:pointer}
+.tstat::before{content:"";position:absolute;inset:-7px 0;border-radius:999px}
+.tstat b{font-weight:800;color:var(--text)}
+.tstat.on{background:var(--dg-900);border-color:var(--dg-900);color:#FDFBF6}
+.tstat.on b{color:#FDFBF6}
+.tsum .basis{margin-left:auto;font-size:9.5px;color:var(--faint);white-space:nowrap}
+.tsum-err{font-size:10.5px;color:var(--bad)}
+.tsum-load{margin:7px 2px 0;font-size:11px;color:var(--muted)}
+.tdetail{display:grid;gap:6px;margin-top:8px}
+.tdetail[hidden]{display:none}
+
 /* 작업 결과 블록 */
-.worklist{display:grid;gap:6px}
+.worklist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .work{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-radius:10px;background:var(--ivory-100);border:1px solid var(--line)}
 .work .b{flex:1;min-width:0}
 .work .b b{display:block;font-size:12px;font-weight:650}

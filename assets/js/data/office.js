@@ -6,9 +6,9 @@
    · 근무표(/secure/weeklySchedules): 주 시작일 키 중 최신 1주.
    · 값이 없으면 null → 화면은 '미연동' 또는 '빈 상태'. 만들어 넣지 않는다.
    ───────────────────────────────────────────────────────────── */
-import { msOf, normStatus, progressOf, firstLine, short, kstDate, mondayOf, shiftDate } from '../core/format.js';
+import { msOf, normStatus, progressOf, firstLine, short, kstDate, mmdd, mondayOf, shiftDate } from '../core/format.js';
 
-export const TASK_WINDOW = { briefing: 20, area: 60 };
+export const TASK_WINDOW = { briefing: 20, summary: 60, detail: 60 };
 
 export function normTask(id, raw){
   const o = raw && typeof raw === 'object' ? raw : {};
@@ -104,7 +104,8 @@ export function weekLabel(week){
   return week.slice(5).replace('-', '.') + '~' + end.slice(5).replace('-', '.');
 }
 
-/* 업무 → 영역 추정: 화면 이동에만 쓴다(데이터 가공 아님). */
+/* 업무 → 영역 추정: 화면 이동에만 쓴다(데이터 가공·표시 아님).
+   '교육'은 인사 > 교육 탭이 없어진 뒤에도 교육 업무를 인사 화면으로 보내는 이동용 낱말일 뿐이다. */
 const AREA_WORDS = [
   ['store', ['매출', '리뷰', '배민', '요기요', '도미노', '정산', '메뉴', '푸드코스트', '손익']],
   ['people', ['근무', '급여', '연차', '상여', '보건증', '교육', '채용', '직원', '인사']],
@@ -135,15 +136,21 @@ export function isMetaTask(task){
   return META_TASK_RE.test(task.title || '') || META_TASK_ID_RE.test(task.id || '');
 }
 
-/* 매장 하위 탭이 매출·순익·리뷰 3개로 줄면서 비용·재고·단체주문 탭은 화면에서 사라졌다.
-   그 탭에 속한 업무가 매장 '관련 업무 결과'에 남아 보이지 않도록 매장에서만 제목으로 거른다.
-   화면 필터일 뿐 — /office/tasks 원본과 다른 5개 영역은 건드리지 않는다.
-   (본문(detail)까지 보면 '매출 정산 중 재고 확인' 같은 실제 매장 업무가 같이 빠지므로 제목만 본다) */
-export const STORE_REMOVED_WORDS = ['비용', '재고', '단체주문'];
-const STORE_REMOVED_RE = /(비용|재고|단체\s*주문)/;
-export function isRemovedTabTask(areaId, task){
-  if (areaId !== 'store' || !task) return false;
-  return STORE_REMOVED_RE.test(task.title || '');
+/* 하위 탭에서 빠진 주제의 업무는 그 영역 '관련 업무 결과'에 다시 붙이지 않는다.
+   - 매장: 비용·재고·단체주문 탭 제거(2026-12-07). 매장 화면은 섹션을 아예 쓰지 않지만 홈 카드 업무 건수는 같은 기준을 쓴다.
+   - 인사: 숙련도·교육 메뉴 제거(2026-12-07). 인사 화면의 관련 업무 결과는 유지된다.
+   화면 필터일 뿐 — /office/tasks 원본과 다른 영역은 건드리지 않는다.
+   (본문(detail)까지 보면 '급여 명세 교육비' 같은 실제 업무가 같이 빠지므로 제목만 본다) */
+export const RETIRED_AREA_WORDS = {
+  store: ['비용', '재고', '단체주문'],
+  people: ['숙련', '교육']
+};
+export function isRetiredTabTask(areaId, task){
+  const words = RETIRED_AREA_WORDS[areaId];
+  if (!words || !task) return false;
+  /* "단체 주문"처럼 띄어쓰기가 달라도 같은 주제로 본다 */
+  const title = String(task.title || '').replace(/\s+/g, '');
+  return words.some(w => title.includes(w));
 }
 
 /* ── 매장 순익 — 비용 원본 내부 연동 ─────────────────────────
@@ -165,17 +172,79 @@ export function profitOf(sales, costs){
   return { revenue, cost, profit, items, margin: revenue ? (revenue - cost) / revenue : null };
 }
 
-/** 영역에 붙는 업무 — 담당 또는 주제어로만 고른다(메타 업무 제외). */
-export function areaTasks(area, tasks){
-  if (!area) return { active: [], done: [] };
-  /* 담당자만으로 묶으면 개인 업무까지 딸려 온다 — 영역 주제어가 제목·내용에 있을 때만 붙인다.
-     관리센터 자체 업무(메타 업무)는 어느 영역에도 붙이지 않는다. */
-  const list = (tasks || []).filter(t => {
+/* ─────────────────────────────────────────────────────────────
+   관련 업무 — 2026-12-07 대표 지시로 큰 카드·담당자·긴 설명을 모두 걷어냈다.
+   화면에는 4개 상태(대기중·진행중·보류·완료) 건수만 한 줄로 두고,
+   상세 목록은 상태 칩을 눌렀을 때만 조회·렌더한다(상시 조회·구독 없음).
+   집계·목록은 /office/tasks 원본 값을 그대로 읽어 만들며 추정하지 않는다.
+   ───────────────────────────────────────────────────────────── */
+export const TASK_STATUSES = ['대기', '진행중', '보류', '완료'];
+export const STATUS_LABEL = { '대기': '대기중', '진행중': '진행중', '보류': '보류', '완료': '완료' };
+
+/** 같은 업무가 두 번 세어지지 않도록 중복을 뺀다(업무 키 → 제목+상태 순). */
+export function dedupeTasks(list){
+  const seen = new Set();
+  const out = [];
+  const sorted = [...(Array.isArray(list) ? list : [])]
+    .sort((a, b) => (b.updatedAt || b.at || 0) - (a.updatedAt || a.at || 0));
+  for (const t of sorted){
+    const title = String(t.title || '').replace(/\s+/g, '') + '|' + t.status;
+    if (seen.has(t.id) || seen.has(title)) continue;
+    seen.add(t.id); seen.add(title);
+    out.push(t);
+  }
+  return out;
+}
+
+/** RTDB 원본 객체({키:업무})와 이미 정규화된 배열을 모두 받는다. */
+function toTaskArray(tasks){
+  if (Array.isArray(tasks)) return tasks;
+  if (!tasks || typeof tasks !== 'object') return [];
+  return Object.entries(tasks).map(([id, raw]) => normTask(id, raw)).filter(Boolean);
+}
+
+/** 영역에 붙는 업무 전체 — 담당자만으로 묶지 않고 주제어로 고른다. 메타·제거 탭 업무는 뺀다. */
+export function areaTaskList(area, tasks){
+  if (!area) return [];
+  const list = toTaskArray(tasks).filter(t => {
     if (isMetaTask(t)) return false;
-    if (isRemovedTabTask(area.id, t)) return false;
+    if (isRetiredTabTask(area.id, t)) return false;
     const hay = ((t.title || '') + ' ' + (t.detail || '')).toLowerCase();
     return area.keywords.some(k => hay.includes(k));
   });
+  return dedupeTasks(list);
+}
+
+/** 한 줄 요약 — 4개 상태 건수와 기준 건수만. 상세 항목은 만들지 않는다. */
+export function taskStatusCounts(area, tasks){
+  const counts = { '대기': 0, '진행중': 0, '보류': 0, '완료': 0 };
+  const list = areaTaskList(area, tasks);
+  for (const t of list) counts[t.status] = (counts[t.status] || 0) + 1;
+  const basis = Array.isArray(tasks) ? tasks.length
+    : (tasks && typeof tasks === 'object' ? Object.keys(tasks).length : 0);
+  return { counts, basis, total: list.length };
+}
+
+/** 칩을 눌렀을 때 그 상태의 상세 — 최근 순. */
+export function tasksByStatus(area, tasks, status){
+  return areaTaskList(area, tasks)
+    .filter(t => t.status === status)
+    .sort((a, b) => (b.completedAt || b.updatedAt || 0) - (a.completedAt || a.updatedAt || 0));
+}
+
+/** 상세 한 줄 표기 — 업무명 · 핵심 결과 · 날짜 */
+export function taskLine(t){
+  return {
+    title: String(t.title || ''),
+    result: firstLine(t.result || t.note || '', 60),
+    date: mmdd(t.completedAt || t.updatedAt || t.at)
+  };
+}
+
+/** 영역에 붙는 업무 — 담당 또는 주제어로만 고른다(메타 업무 제외). */
+export function areaTasks(area, tasks){
+  if (!area) return { active: [], done: [] };
+  const list = areaTaskList(area, tasks);
   return {
     active: list.filter(t => t.status !== '완료'),
     done: list.filter(t => t.status === '완료' && (t.result || t.note))

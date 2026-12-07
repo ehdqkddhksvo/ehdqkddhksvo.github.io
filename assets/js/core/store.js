@@ -79,12 +79,13 @@ export function releaseAll(){
 export function activeKeys(){ return [...subs.keys()]; }
 export function activeCount(){ return subs.size; }
 
-/** 1회 조회 — TTL 캐시. 실시간이 필요 없는 보조 데이터에만 쓴다. */
-export async function once(key, path, ttl = ttlDefault){
+/** 1회 조회 — TTL 캐시. 실시간이 필요 없는 보조 데이터에만 쓴다.
+ *  opts(orderBy/limit)를 주면 그 범위만 한 번 읽는다(관련 업무 요약·상세처럼 클릭 시에만 쓰는 경우). */
+export async function once(key, path, ttl = ttlDefault, opts = {}){
   const hit = getCached(key);
   if (hit !== undefined) return hit;
   stats.once++;
-  const snap = await makeRef(path, {}).once('value');
+  const snap = await makeRef(path, opts).once('value');
   const v = snap && typeof snap.val === 'function' ? snap.val() : null;
   putCached(key, v, ttl);
   return v;

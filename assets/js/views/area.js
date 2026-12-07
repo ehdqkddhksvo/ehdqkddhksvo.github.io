@@ -1,19 +1,22 @@
 /* ─────────────────────────────────────────────────────────────
-   views/area.js — 영역 화면: 하위 탭 + 실제 데이터 + 관련 업무 결과
+   views/area.js — 영역 화면: 하위 탭 + 실제 데이터 + 업무 4상태 한 줄 요약
    · 모든 탭은 #/a/{영역}/{탭} 해시로 열린다(뒤로가기·새로고침 복원).
    · 데이터는 탭에 들어갈 때만 읽고, 화면을 떠나면 store 가 off() 한다.
    · 원본이 없는 탭은 숫자를 만들지 않고 '미연동 + 필요한 연동'을 보여준다.
+   · '관련 업무 결과' 큰 카드는 여섯 관리센터 모두에서 없앴다(2026-12-07 대표 지시).
+     대신 대기중·진행중·보류·완료 건수만 한 줄로 두고, 상세 목록은 상태 칩을 눌렀을 때만
+     최근 3건부터 조회·표시한다(담당자·긴 설명 상시 표시 없음, 상시 구독 없음).
    ───────────────────────────────────────────────────────────── */
-import { watch, release, once, getCached } from '../core/store.js';
+import { watch, release, once } from '../core/store.js';
 import { DB_URL } from '../core/fb.js';
-import { TASK_WINDOW, taskList, areaTasks, latestSchedule, reviewsOf, keywordsOf, shortsOf, resultText, weekLabel, shiftLabel, shiftClass, scheduleTodayIndex } from '../data/office.js';
+import { TASK_WINDOW, TASK_STATUSES, STATUS_LABEL, taskStatusCounts, tasksByStatus, taskLine, latestSchedule, reviewsOf, keywordsOf, shortsOf, weekLabel, shiftLabel, shiftClass, scheduleTodayIndex } from '../data/office.js';
 import { areaOf, tabOf, areaStatus, KIND_LABEL, SETTOK, STORE_COST_SOURCE } from '../data/sources.js';
 import { stateBox } from '../ui/state.js';
-import { esc, hhmm, kstDateTime, timeAgo, WEEKDAYS, shiftDate, dash } from '../core/format.js';
+import { esc, kstDateTime, WEEKDAYS, shiftDate, dash } from '../core/format.js';
 
 const PROVIDERS = new Set(['reviews', 'schedule', 'keywords', 'shorts', 'blogPrep']);
 const PAGE = 20;
-const RELATED_FIRST = 6;   /* 관련 업무는 6건부터 — 나머지는 '더 보기' */
+const TASK_PAGE = 3;   /* 업무 상세 목록 — 최초 3건, '더 보기'마다 3건 */
 
 export async function mount(el, ctx){
   const area = areaOf(ctx.route.area);
@@ -24,27 +27,20 @@ export async function mount(el, ctx){
   }
 
   const ui = {
-    tasks: [], taskErr: '', tasksLoading: !!ctx.user,
+    /* 업무는 실시간 구독하지 않는다 — 진입 시 상태 건수 1회 집계, 상세는 칩 클릭 시 1회 조회 */
+    summary: null, summaryErr: '', summaryLoading: !!ctx.user,
+    detail: { status: '', items: [], raw: undefined, basis: 0, shown: TASK_PAGE, loading: false, err: '', fetched: false },
     dash: undefined, dashErr: '', dashLoading: false,   /* undefined=아직, null=없음 */
     schedule: undefined, schedErr: '',
-    blogView: null, blogErr: '',
-    shown: RELATED_FIRST, retry: 0
+    blogView: null, blogErr: '', retry: 0
   };
 
   el.innerHTML = shell(area, tab, ctx);
   wireShell(el, area, tab, ui, ctx);
   drawPanel(el, area, tab, ui, ctx);
-  drawRelated(el, area, ui, ctx);
+  drawSummary(el, area, ui, ctx);
 
-  if (ctx.user){
-    watch('tasks', 'office/tasks', { orderBy: 'at', limit: TASK_WINDOW.area },
-      v => { ui.tasks = taskList(v); ui.tasksLoading = false; drawRelated(el, area, ui, ctx); updateMeta(el, area, ui, tab); },
-      e => {
-        const cached = getCached('tasks');
-        if (cached) { ui.tasks = taskList(cached); ui.offline = true; }
-        ui.taskErr = e.message || String(e); ui.tasksLoading = false; drawRelated(el, area, ui, ctx);
-      });
-  }
+  if (ctx.user) loadSummary(el, area, ui, ctx);
   loadTab(el, area, tab, ui, ctx);
 
   return {
@@ -59,9 +55,6 @@ function shell(area, tab, ctx){
   const st = areaStatus(area);
   return `
   <div class="ahead">
-    <button class="back" type="button" data-back aria-label="뒤로">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-    </button>
     <div class="ttl"><h1>${esc(area.name)}</h1><div class="meta">${esc(area.summary)} · 하위 탭 ${area.tabs.length}개</div></div>
     <span class="badge ${st}" data-area-badge><i></i>${KIND_LABEL[st]}</span>
   </div>
@@ -71,15 +64,11 @@ function shell(area, tab, ctx){
   <div class="panel" id="panel" role="tabpanel" aria-label="${esc(tab.name)}">
     <div class="card"><p class="sub">불러오는 중…</p></div>
   </div>
-  <section id="rel" class="panel" aria-label="관련 업무 결과"></section>
+  <section id="rel" aria-label="업무 요약"></section>
   <div class="footnote" id="areameta"></div>`;
 }
 
 function wireShell(el, area, tab, ui, ctx){
-  el.querySelector('[data-back]')?.addEventListener('click', () => {
-    if (history.length > 1) history.back();
-    else ctx.navigate({ name: 'home' });
-  });
   el.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.tab;
     if (id === tab.id) return;
@@ -92,8 +81,7 @@ function updateMeta(el, area, ui, tab){
   const m = el.querySelector('#areameta');
   if (!m) return;
   const src = tab.kind === 'none' ? '원본 미연동' : `${KIND_LABEL[tab.kind]} · ${tab.src === 'rtdb' ? 'RTDB' : tab.src === 'apps-script' ? 'Apps Script' : '시트'}`;
-  const last = ui.tasks.length ? '업무 마지막 갱신 ' + hhmm(Math.max(...ui.tasks.map(t => t.updatedAt || 0))) : '';
-  m.innerHTML = `${esc(src)}${last ? ' · ' + esc(last) : ''}<br>원본 단일화 — 화면은 원본 값을 표시만 합니다(합산·환산·추정 없음).`;
+  m.innerHTML = `${esc(src)}<br>원본 단일화 — 화면은 원본 값을 표시만 합니다(합산·환산·추정 없음).`;
 }
 
 async function loadTab(el, area, tab, ui, ctx){
@@ -153,7 +141,6 @@ function drawPanel(el, area, tab, ui, ctx){
   panel.querySelectorAll('[data-retry]').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.retry === 'dash'){ ui.dash = undefined; ui.dashErr = ''; loadDash(el, area, tab, ui, ctx); }
     if (b.dataset.retry === 'schedule'){ ui.schedErr = ''; ui.schedule = undefined; release('schedule'); loadTab(el, area, tab, ui, ctx); }
-    if (b.dataset.retry === 'tasks'){ ui.taskErr = ''; ui.tasksLoading = true; drawRelated(el, area, ui, ctx); }
   }));
   updateMeta(el, area, ui, tab);
 }
@@ -301,7 +288,7 @@ async function mountBlog(el, area, tab, ui, ctx){
   }
   panel.innerHTML = `<div class="card"><p class="sub">원고 목록을 불러오는 중…</p></div>`;
   try {
-    const mod = await import('../../blog-prep-view.js?v=25');
+    const mod = await import('../../blog-prep-view.js?v=27');
     const host = document.createElement('div');
     host.className = 'bp-host';
     panel.innerHTML = '';
@@ -328,52 +315,110 @@ async function mountBlog(el, area, tab, ui, ctx){
   }
 }
 
-/* ── 영역 관련 업무 결과 ── */
-function drawRelated(el, area, ui, ctx){
+/* ── 업무 요약: 4개 상태 건수 한 줄 + 클릭 시에만 상세 ──
+   큰 업무 카드·담당자·긴 설명은 두지 않는다(2026-12-07 대표 지시).
+   진입 시에는 상태 건수 집계를 위한 1회 조회만 있고(실시간 구독 없음),
+   상태 칩을 처음 누를 때 상세 목록을 1회 조회한다. */
+function drawSummary(el, area, ui, ctx){
   const host = el.querySelector('#rel');
   if (!host) return;
-  if (!ctx.user){
-    host.innerHTML = '';
+  if (!ctx.user){ host.innerHTML = ''; return; }
+  if (ui.summaryLoading && !ui.summary){
+    host.innerHTML = '<p class="tsum-load">업무 요약을 불러오는 중…</p>';
     return;
   }
-  if (ui.tasksLoading){
-    host.innerHTML = `<section class="section"><h2>관련 업무 결과</h2></section><div class="card"><p class="sub">업무를 불러오는 중…</p></div>`;
+  if (ui.summaryErr && !ui.summary){
+    host.innerHTML = `<div class="tsum"><span class="lbl">업무</span><span class="tsum-err">요약을 불러오지 못했습니다 · ${esc(ui.summaryErr)}</span>
+      <button class="btn sm ghost" type="button" data-sumretry>다시 시도</button></div>`;
+    host.querySelector('[data-sumretry]')?.addEventListener('click', () => loadSummary(el, area, ui, ctx));
     return;
   }
-  if (ui.taskErr && !ui.tasks.length){
-    const off = ui.offline || (typeof navigator !== 'undefined' && navigator.onLine === false);
-    host.innerHTML = `<section class="section"><h2>관련 업무 결과</h2></section>` +
-      (off ? stateBox('offline', { sub: '저장된 업무가 없습니다 · 연결되면 다시 불러옵니다' })
-           : stateBox('error', { sub: ui.taskErr }) + retryButton('tasks'));
-    host.querySelector('[data-retry="tasks"]')?.addEventListener('click', () => {
-      ui.taskErr = ''; ui.tasksLoading = true; drawRelated(el, area, ui, ctx);
-      watch('tasks', 'office/tasks', { orderBy: 'at', limit: TASK_WINDOW.area },
-        v => { ui.tasks = taskList(v); ui.tasksLoading = false; drawRelated(el, area, ui, ctx); },
-        e => { ui.taskErr = String(e.message || e); ui.tasksLoading = false; drawRelated(el, area, ui, ctx); });
-    });
+  const s = ui.summary || { counts: {}, basis: 0, total: 0 };
+  const d = ui.detail;
+  const chips = TASK_STATUSES.map(st => {
+    const open = d.status === st;
+    return `<button class="tstat${open ? ' on' : ''}" type="button" data-status="${st}"
+      aria-expanded="${open ? 'true' : 'false'}" aria-controls="tdetail">${STATUS_LABEL[st]} <b>${s.counts[st] || 0}</b></button>`;
+  }).join('');
+  let detail = '';
+  if (d.status){
+    if (d.loading){
+      detail = '<p class="sub">불러오는 중…</p>';
+    } else if (d.err){
+      detail = stateBox('error', { sub: d.err }) +
+        '<div class="btnrow"><button class="btn sm" type="button" data-detailretry>다시 시도</button></div>';
+    } else if (!d.items.length){
+      detail = stateBox('empty', { sub: `${STATUS_LABEL[d.status]} 상태의 ${area.name} 업무가 없습니다.` });
+    } else {
+      const rows = d.items.slice(0, d.shown).map(t => {
+        const L = taskLine(t);
+        return `<div class="work"><span class="b"><b>${esc(L.title)}</b>${
+          L.result ? `<span class="r">${esc(L.result)}</span>` : ''}</span><span class="when">${esc(L.date)}</span></div>`;
+      }).join('');
+      const rest = d.items.length - d.shown;
+      const more = rest > 0
+        ? `<button class="btn sm ghost more" type="button" data-more>더 보기 (${Math.min(TASK_PAGE, rest)}건)</button>` : '';
+      detail = `<div class="worklist">${rows}</div>${more}
+        <p class="footnote">${STATUS_LABEL[d.status]} · 최근 업무 ${esc(String(d.basis))}건에서 ${d.items.length}건 · 업무 원본(/office/tasks) 그대로</p>`;
+    }
+  }
+  host.innerHTML = `<div class="tsum"><span class="lbl">업무</span><div class="tstats">${chips}</div>${
+    s.basis ? `<span class="basis">최근 ${s.basis}건 기준</span>` : ''}</div>
+    <div class="tdetail" id="tdetail"${d.status ? '' : ' hidden'}>${detail}</div>`;
+  wireSummary(host, el, area, ui, ctx);
+}
+
+function wireSummary(host, el, area, ui, ctx){
+  host.querySelectorAll('[data-status]').forEach(b => b.addEventListener('click', () => {
+    openStatus(el, area, ui, ctx, b.dataset.status);
+  }));
+  host.querySelector('[data-more]')?.addEventListener('click', () => {
+    ui.detail.shown += TASK_PAGE;
+    drawSummary(el, area, ui, ctx);
+  });
+  host.querySelector('[data-detailretry]')?.addEventListener('click', () => {
+    ui.detail.fetched = false; ui.detail.raw = undefined; ui.detail.err = '';
+    openStatus(el, area, ui, ctx, ui.detail.status);
+  });
+}
+
+async function loadSummary(el, area, ui, ctx){
+  ui.summaryLoading = true;
+  ui.summaryErr = '';
+  drawSummary(el, area, ui, ctx);
+  try {
+    const v = await once('tasksSummary', 'office/tasks', 60 * 1000, { orderBy: 'at', limit: TASK_WINDOW.summary });
+    ui.summary = taskStatusCounts(area, v);
+  } catch (e){
+    ui.summaryErr = e.message || String(e);
+  }
+  ui.summaryLoading = false;
+  drawSummary(el, area, ui, ctx);
+}
+
+async function openStatus(el, area, ui, ctx, status){
+  const d = ui.detail;
+  if (d.status === status){          /* 같은 칩을 다시 누르면 접는다 */
+    d.status = ''; d.items = []; d.shown = TASK_PAGE; d.err = '';
+    drawSummary(el, area, ui, ctx);
     return;
   }
-  const rel = areaTasks(area, ui.tasks);
-  const list = [...rel.active, ...rel.done].slice(0, ui.shown);
-  if (!list.length){
-    host.innerHTML = `<section class="section"><h2>관련 업무 결과</h2><p>${esc(area.name)} 담당·주제 업무</p></section>` +
-      stateBox('empty', { sub: `최근 업무 ${ui.tasks.length}건에서 ${area.name} 관련 업무를 찾지 못했습니다.` });
-    return;
+  d.status = status;
+  d.items = [];
+  d.shown = TASK_PAGE;
+  d.err = '';
+  if (!d.fetched){
+    d.loading = true;
+    drawSummary(el, area, ui, ctx);
+    try {
+      d.raw = await once('tasksDetail', 'office/tasks', 60 * 1000, { orderBy: 'at', limit: TASK_WINDOW.detail });
+      d.fetched = true;
+      d.basis = d.raw && typeof d.raw === 'object' ? Object.keys(d.raw).length : 0;
+    } catch (e){
+      d.err = e.message || String(e);
+    }
+    d.loading = false;
   }
-  const rows = list.map(t => `<li class="row" data-task="${esc(t.id)}">
-      <div class="who">${esc((t.owner || '?').slice(0, 1))}</div>
-      <div class="body"><b>${esc(t.title)}</b>
-        ${t.result || t.note ? `<div class="res">${esc(resultText(t))}</div>` : ''}
-        ${t.status !== '완료' && t.progress != null ? `<p>진행 ${t.progress}%</p>` : ''}
-      </div>
-      <div class="side"><span class="pill ${t.status === '완료' ? 'done' : t.status === '진행중' ? 'doing' : 'wait'}">${esc(t.status)}</span>
-        <span>${esc(t.completedAt ? timeAgo(t.completedAt) : t.updatedAt ? timeAgo(t.updatedAt) : '')}</span></div>
-    </li>`).join('');
-  const more = rel.active.length + rel.done.length > ui.shown
-    ? `<button class="btn sm ghost more" type="button" data-more>더 보기 (${Math.min(PAGE, rel.active.length + rel.done.length - ui.shown)}건)</button>` : '';
-  host.innerHTML = `<section class="section"><h2>관련 업무 결과</h2><p>${esc(area.name)} 담당·주제 업무 ${rel.active.length + rel.done.length}건</p>
-      <span class="right">${esc(ui.tasks.length)}건 중</span></section>
-    <div class="card"><ul class="rows">${rows}</ul>${more}</div>
-    <div class="footnote">완료 업무는 결과 문장이 있는 것만 표시합니다. 업무 상태는 원본(/office/tasks) 그대로입니다.</div>`;
-  host.querySelector('[data-more]')?.addEventListener('click', () => { ui.shown += PAGE; drawRelated(el, area, ui, ctx); });
+  d.items = d.raw !== undefined && d.raw !== null ? tasksByStatus(area, d.raw, status) : [];
+  drawSummary(el, area, ui, ctx);
 }

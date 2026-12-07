@@ -1,8 +1,10 @@
 /* ─────────────────────────────────────────────────────────────
-   boot.js — 셸·라우터·로그인. (v26 · Issue #8)
+   boot.js — 셸·라우터·로그인. (v27 · Issue #8)
    · 첫 화면은 HTML+CSS+이 파일뿐. 화면 모듈은 import() 로 그때 불러온다.
    · 해시 라우팅: #/ (오늘 브리핑) · #/a/{영역} · #/a/{영역}/{탭}
      안드로이드 뒤로가기·새로고침 복원이 브라우저 기본 동작으로 동작한다.
+   · 관리센터 화면에서는 상단 좌측 🏠 홈 버튼으로 메인(#/)에 바로 간다(뒤로가기와 구분).
+     미저장 입력(dirty)이 있을 때만 이탈 확인을 띄운다.
    · Firebase SDK·데이터는 첫 페인트 뒤에 붙인다(첫 화면 200KB 예산).
    ───────────────────────────────────────────────────────────── */
 import { loadSdk, initAuth, authState, setUser, allowed, signIn, signOutNow, getRedirect } from './core/fb.js';
@@ -10,7 +12,7 @@ import { releaseAll, clearCache, activeCount, activeKeys, stats } from './core/s
 import './core/office.js';
 import { toast } from './ui/toast.js';
 
-const APP_VER = '26';
+const APP_VER = '27';
 const $ = s => document.querySelector(s);
 const state = { user: null, route: null, view: null, sdkError: '', sdkReady: false, lastVer: '' };
 
@@ -33,6 +35,23 @@ export function parseHash(hash){
   if (m) return { name: 'area', area: m[1].toLowerCase(), tab: (m[2] || '').toLowerCase() };
   return { name: 'home' };
 }
+/* ── 홈 버튼 · 미저장 입력(dirty) ──
+   화면이 입력을 만들면 setDirty(fn) 으로 알려 준다. 홈으로 나갈 때만 확인을 띄운다. */
+let dirtyFn = null;
+export function setDirty(fn){ dirtyFn = typeof fn === 'function' ? fn : null; }
+function isDirty(){
+  try { return dirtyFn ? !!dirtyFn() : false; } catch (e) { return false; }
+}
+function goHome(){
+  if (parseHash(location.hash).name !== 'area') return;
+  if (isDirty() && !window.confirm('저장하지 않은 입력이 있습니다. 홈으로 이동할까요?')) return;
+  navigate({ name: 'home' });
+}
+function syncHomeBtn(route){
+  const b = $('#homeBtn');
+  if (b) b.hidden = !(route && route.name === 'area');
+}
+
 function hrefFor(route){
   if (route.name === 'area') return '#/a/' + route.area + (route.tab ? '/' + route.tab : '');
   return '#/';
@@ -155,11 +174,13 @@ async function doRender(){
 
   const route = parseHash(location.hash);
   state.route = route;
+  syncHomeBtn(route);
   const ctx = {
     user: state.user,
     route,
     navigate,
     toast,
+    setDirty,
     appVersion: APP_VER,
     offline: typeof navigator !== 'undefined' && navigator.onLine === false
   };
@@ -199,6 +220,7 @@ function boot(){
   authButton();
   footer();
   $('#themeBtn')?.addEventListener('click', toggleTheme);
+  $('#homeBtn')?.addEventListener('click', goHome);
   $('#authBtn')?.addEventListener('click', () => {
     if (state.user) accountSheet();
     else if (state.sdkError) loginSheet(state.sdkError);
@@ -213,6 +235,7 @@ function boot(){
   }, { passive: true });
 
   const initial = parseHash(location.hash);
+  syncHomeBtn(initial);
   if (location.hash && initial.name !== 'area') history.replaceState(null, '', '#/');
   if (initial.name === 'area' && !['store', 'people', 'content', 'asset', 'life', 'biz'].includes(initial.area)){
     history.replaceState(null, '', '#/');
@@ -273,7 +296,7 @@ async function checkVersion(){
 
 /* QA·디버그용 */
 window.__officeApp = {
-  version: APP_VER, state, parseHash, render, navigate,
+  version: APP_VER, state, parseHash, render, navigate, goHome, setDirty, isDirty,
   theme: { get: themeNow, set: applyTheme, toggle: toggleTheme },
   login: doLogin, logout: doLogout,
   subs: () => ({ active: activeCount(), stats: { ...stats } })

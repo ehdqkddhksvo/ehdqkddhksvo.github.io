@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────
-   data/sources.js — 6개 영역 × 27개 하위 탭의 정의와 데이터 출처.
+   data/sources.js — 6개 영역 × 25개 하위 탭의 정의와 데이터 출처.
    ─────────────────────────────────────────────────────────────
    kind:
      linked  — 지금 실제로 읽는 원본이 있다(RTDB /secure · Apps Script)
@@ -29,17 +29,17 @@ export const AREAS = [
   },
   {
     id: 'people', name: '인사', icon: 'people', tone: 'people',
-    summary: '근무표 · 급여 · 교육',
+    summary: '근무표 · 급여',
     owners: ['코코볼', '포포'],
-    keywords: ['근무', '급여', '연차', '상여', '보건증', '교육', '채용', '숙련', '인사', '직원', '출근'],
+    /* 숙련도·교육은 2026-12-07 대표 지시로 화면 메뉴·탭에서 제거했다(근무표·급여·연차·상여·보건증 5개만 유지).
+       원본 기록과 소스 정의는 지우지 않는다 — 아래 HR_SKILL_EDU_SOURCES 로 내부에 남긴다. */
+    keywords: ['근무', '급여', '연차', '상여', '보건증', '채용', '인사', '직원', '출근'],
     tabs: [
       { id: 'schedule', name: '근무표', kind: 'linked', src: 'rtdb', provider: 'schedule' },
-      { id: 'skill', name: '숙련도', kind: 'none', src: 'sheets', need: '인사 시트 · 탭 "숙련도" (직원 · 업무 · 단계)' },
       { id: 'payroll', name: '급여', kind: 'none', src: 'sheets', need: '급여 시트 (직원 · 지급월 · 실지급액)' },
       { id: 'leave', name: '연차', kind: 'none', src: 'sheets', need: '연차 시트 (직원 · 발생 · 사용 · 잔여)' },
       { id: 'bonus', name: '상여', kind: 'none', src: 'sheets', need: '상여 시트 (직원 · 지급월 · 금액)' },
-      { id: 'health', name: '보건증', kind: 'none', src: 'sheets', need: '보건증 시트 (직원 · 발급일 · 만료일)' },
-      { id: 'education', name: '교육', kind: 'none', src: 'sheets', need: '교육 시트 (일자 · 대상 · 과정 · 이수)' }
+      { id: 'health', name: '보건증', kind: 'none', src: 'sheets', need: '보건증 시트 (직원 · 발급일 · 만료일)' }
     ]
   },
   {
@@ -101,14 +101,26 @@ export const STORE_COST_SOURCE = {
   note: '화면 탭에서는 제외 · 순익 = 매출 − 비용 계산의 입력으로 유지'
 };
 
-export const TAB_TOTAL = AREAS.reduce((n, a) => n + a.tabs.length, 0);   /* 27 */
+/* 숙련도·교육 원본 — 화면 탭은 없앴지만 원본 기록(시트)과 소스 정의는 유지한다.
+   탭 목록 AREAS 에는 넣지 않는다 → 화면·라우팅·관련 업무에 노출되지 않는다.
+   근무표 인력 배치를 볼 때 필요한 경우 내부 참고로만 쓴다(화면 재계산 없음). */
+export const HR_SKILL_EDU_SOURCES = [
+  { id: 'skill', name: '숙련도', src: 'sheets',
+    need: '인사 시트 · 탭 "숙련도" (직원 · 업무 · 단계)',
+    note: '화면 탭 제외 · 원본 기록 유지' },
+  { id: 'education', name: '교육', src: 'sheets',
+    need: '교육 시트 (일자 · 대상 · 과정 · 이수)',
+    note: '화면 탭 제외 · 원본 기록 유지' }
+];
+
+export const TAB_TOTAL = AREAS.reduce((n, a) => n + a.tabs.length, 0);   /* 25 */
 
 export function areaOf(id){ return AREAS.find(a => a.id === id) || null; }
 export function tabOf(areaId, tabId){
   const a = areaOf(areaId);
   return a ? a.tabs.find(t => t.id === tabId) || null : null;
 }
-/* 구 라우트(#/a/store/cost 등)는 null → 화면이 기본 탭(매출)로 폴백한다. */
+/* 구 라우트(#/a/store/cost · #/a/people/skill 등)는 null → 화면이 기본 탭으로 폴백한다. */
 export function areaStatus(a){
   const kinds = a.tabs.map(t => t.kind);
   if (kinds.every(k => k === 'linked')) return 'linked';
