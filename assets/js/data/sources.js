@@ -35,11 +35,15 @@ export const AREAS = [
        원본 기록과 소스 정의는 지우지 않는다 — 아래 HR_SKILL_EDU_SOURCES 로 내부에 남긴다. */
     keywords: ['근무', '급여', '연차', '상여', '보건증', '채용', '인사', '직원', '출근'],
     tabs: [
-      { id: 'schedule', name: '근무표', kind: 'linked', src: 'rtdb', provider: 'schedule' },
+      { id: 'schedule', name: '근무표', kind: 'linked', src: 'rtdb', provider: 'schedule', module: 'hr-schedule',
+        need: '엑셀 근무표 업로드(+ 업로드) · /secure/hr/schedules' },
       { id: 'payroll', name: '급여', kind: 'none', src: 'sheets', need: '급여 시트 (직원 · 지급월 · 실지급액)' },
-      { id: 'leave', name: '연차', kind: 'none', src: 'sheets', need: '연차 시트 (직원 · 발생 · 사용 · 잔여)' },
-      { id: 'bonus', name: '상여', kind: 'none', src: 'sheets', need: '상여 시트 (직원 · 지급월 · 금액)' },
-      { id: 'health', name: '보건증', kind: 'none', src: 'sheets', need: '보건증 시트 (직원 · 발급일 · 만료일)' }
+      { id: 'leave', name: '연차', kind: 'linked', src: 'rtdb', provider: 'leave', module: 'hr-leave',
+        need: '근무표 직원 목록 + 연차 기록(/secure/hr/leave)' },
+      { id: 'bonus', name: '상여', kind: 'linked', src: 'rtdb', provider: 'bonus', module: 'hr-bonus',
+        need: '상여 기록(/secure/hr/bonus) — 설날·추석·보너스' },
+      { id: 'health', name: '보건증', kind: 'linked', src: 'rtdb', provider: 'health', module: 'hr-health',
+        need: '근무표 S열(보건증 만료일) — 근무표를 올리면 자동 표시' }
     ]
   },
   {
@@ -72,11 +76,16 @@ export const AREAS = [
     owners: ['코코볼'],
     keywords: ['여행', '가족', '건강', '일정', '오사카', '만다라트', '로드맵', '비발디', '생활', '복약', '약국', '병원'],
     tabs: [
-      { id: 'family', name: '가족', kind: 'none', src: 'sheets', need: '가족 시트 (구성 · 생일 · 기념일)' },
-      { id: 'health', name: '건강', kind: 'none', src: 'sheets', need: '건강 기록 (검진일 · 수치 · 복용)' },
-      { id: 'travel', name: '여행', kind: 'none', src: 'sheets', need: '여행 시트 (일정 · 예약 · 경비)' },
-      { id: 'schedule', name: '일정', kind: 'none', src: 'calendar', need: '일정 원본(구글 캘린더 또는 시트) — 지금은 셋톡에서 확인' },
-      { id: 'mandalart', name: '2027 만다라트', kind: 'none', src: 'sheets', need: '2027 만다라트 시트 (8영역 · 핵심 목표)' }
+      { id: 'family', name: '가족', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
+        need: '가족 구성원(/secure/personal/family)' },
+      { id: 'health', name: '건강', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
+        need: '가족별 진료·검사·복용약·건강기록(/secure/personal/health)' },
+      { id: 'travel', name: '여행', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
+        need: '여행지·기간·동행인·예약·예산(/secure/personal/travel)' },
+      { id: 'schedule', name: '일정', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
+        need: '가족 일정(/secure/personal/schedule)' },
+      { id: 'mandalart', name: '2027 만다라트', kind: 'linked', src: 'rtdb', provider: 'mandalart', module: 'mandalart',
+        need: '2027 만다라트 64칸(/secure/personal/mandalart2027 + 이 기기 저장)' }
     ]
   },
   {

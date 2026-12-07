@@ -37,18 +37,46 @@ export async function mount(el, ctx){
 
   el.innerHTML = shell(area, tab, ctx);
   wireShell(el, area, tab, ui, ctx);
-  drawPanel(el, area, tab, ui, ctx);
   drawSummary(el, area, ui, ctx);
 
   if (ctx.user) loadSummary(el, area, ui, ctx);
-  loadTab(el, area, tab, ui, ctx);
+  if (tab.module){
+    /* 인사·개인 화면은 각자 모듈(지연 로딩)이 패널을 그린다 — 첫 화면 용량 예산 밖 */
+    mountModule(el, area, tab, ui, ctx);
+  } else {
+    drawPanel(el, area, tab, ui, ctx);
+    loadTab(el, area, tab, ui, ctx);
+  }
 
   return {
     destroy(){
       try { ui.blogView && ui.blogView.destroy && ui.blogView.destroy(); } catch (e) { /* */ }
+      try { ui.moduleView && ui.moduleView.destroy && ui.moduleView.destroy(); } catch (e) { /* */ }
       release('blogState');
     }
   };
+}
+
+/* 탭별 모듈(근무표·연차·상여·보건증·개인·만다라트) — 필요할 때만 import 한다 */
+async function mountModule(el, area, tab, ui, ctx){
+  const panel = el.querySelector('#panel');
+  if (!panel) return;
+  if (!ctx.user){
+    drawPanel(el, area, tab, ui, ctx);
+    return;
+  }
+  panel.innerHTML = '<div class="card"><p class="sub">불러오는 중…</p></div>';
+  const host = document.createElement('div');
+  host.className = 'modhost';
+  try {
+    const mod = await import('./' + tab.module + '.js?v=' + (ctx.appVersion || '28'));
+    panel.innerHTML = '';
+    panel.appendChild(host);
+    ui.moduleView = await mod.mount(host, ctx, area, tab);
+    updateMeta(el, area, ui, tab);
+  } catch (e){
+    panel.innerHTML = stateBox('error', { sub: '화면을 불러오지 못했습니다 · ' + String(e.message || e), need: tab.need });
+  }
 }
 
 function shell(area, tab, ctx){
@@ -288,7 +316,7 @@ async function mountBlog(el, area, tab, ui, ctx){
   }
   panel.innerHTML = `<div class="card"><p class="sub">원고 목록을 불러오는 중…</p></div>`;
   try {
-    const mod = await import('../../blog-prep-view.js?v=27');
+    const mod = await import('../../blog-prep-view.js?v=28');
     const host = document.createElement('div');
     host.className = 'bp-host';
     panel.innerHTML = '';

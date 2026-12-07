@@ -12,7 +12,7 @@ import { releaseAll, clearCache, activeCount, activeKeys, stats } from './core/s
 import './core/office.js';
 import { toast } from './ui/toast.js';
 
-const APP_VER = '27';
+const APP_VER = '28';
 const $ = s => document.querySelector(s);
 const state = { user: null, route: null, view: null, sdkError: '', sdkReady: false, lastVer: '' };
 
@@ -171,6 +171,7 @@ async function doRender(){
   }
   state.view = null;
   releaseAll();                    /* 화면을 떠나면 구독을 모두 끊는다 */
+  setDirty(null);                  /* 화면이 끝나면 이전 화면의 미저장 입력 판정도 함께 끝난다 */
 
   const route = parseHash(location.hash);
   state.route = route;

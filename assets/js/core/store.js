@@ -22,7 +22,7 @@ function writeCache(all){
 }
 export function getCached(key){
   const c = readCache()[key];
-  return c && Date.now() - c.at < (c.ttl || ttlDefault) ? c.value : undefined;
+  return c && Date.now() - c.at < (c.ttl == null ? ttlDefault : c.ttl) ? c.value : undefined;
 }
 export function putCached(key, value, ttl = ttlDefault){
   const all = readCache();
@@ -31,6 +31,10 @@ export function putCached(key, value, ttl = ttlDefault){
   const keys = Object.keys(all);
   if (keys.length > 40){ keys.sort((a, b) => (all[a].at || 0) - (all[b].at || 0)).slice(0, keys.length - 40).forEach(k => delete all[k]); }
   writeCache(all);
+}
+export function invalidate(key){
+  const all = readCache();
+  if (Object.prototype.hasOwnProperty.call(all, key)){ delete all[key]; writeCache(all); }
 }
 export function clearCache(){
   try { sessionStorage.removeItem(CACHE_KEY); } catch (e) { /* */ }
