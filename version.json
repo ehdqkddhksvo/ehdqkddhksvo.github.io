@@ -1,5 +1,5 @@
 {
- "v": "25",
- "at": "2026-12-07T01:40:00+09:00",
- "note": "v25 — Issue #8 초경량 통합 관리센터 본 구현(브랜치 feature/issue8-lightweight-center). 첫 화면을 오늘 브리핑(중요 일정/확인 필요/결과만)과 6개 영역 카드(매장·인사·콘텐츠·자산·개인·신규사업, 하위 탭 30개)로 전면 교체하고 딥그린(#12352A)·아이보리(#FDFBF6)·파스텔 포인트, 시스템 폰트, SVG/CSS, 390px 우선, 다크모드(시스템+수동 토글)를 적용했다. 3D·말·스프라이트·애니메이션·클럽하우스·큰 업무 입력창·별도 업무현황/검색/기록실/설정/비서현황 메뉴를 화면에서 제거하고 public/ 대용량 자산(v13-horses·three.js·플레이트 등 156MB)을 브랜치에서 삭제했다(git 이력·main v24 보존). 기존 전달 경로(write·sendMessage·멘션 파서)는 core/office.js 에 보존했고, 블로그 발행 준비(발행완료·예약저장·숨기기·본문 전체 복사·이미지 6장 ZIP)는 blog-prep.js·blog-prep-view.js 로 지연 로딩 이식했으며 카드 이미지 6장은 카드를 펼칠 때만 불러온다(ZIP 은 원본 URL 6개를 순수 JS buildZip 으로 묶는다). 실데이터는 콘텐츠관리 시트(Apps Script)·/secure/weeklySchedules·/secure/dashboard(리뷰·블로그, updatedAt 표기)·/office/tasks 만 쓰고, POS·인사·자산·개인·신규사업 원본은 숫자 없이 '미연동+필요한 연동'으로 표시한다. 화면 진입 시 필요한 노드만 orderBy/limit 로 구독하고 이탈 시 off() 로 해제한다(messages 미조회). 셋톡 바로가기는 초대 링크 없이 https://chat.gonipro.app/ 새 탭. 검증: node --test tests/·ci-check.mjs·size-budget.mjs·tools/check_issue8.py. main 머지·운영 배포·라이브 RTDB 쓰기는 하지 않았다."
+ "v": "26",
+ "at": "2026-12-07T09:45:00+09:00",
+ "note": "v26 — Issue #8 추가 수정: 매장 관리 하위 탭 6→3 축소(매출·순익·리뷰). 비용·재고·단체주문 탭의 화면·라우팅·연동 요청 버튼을 제거하고 기본 탭은 매출로 유지했다. 구 라우트(#/a/store/cost·#/a/store/stock·#/a/store/group)는 매장 매출 탭으로 안전 폴백한다. 순익 = 매출 − 비용 계산을 위해 비용 원본(STORE_COST_SOURCE)은 화면에 내보내지 않고 내부 연동으로 유지하며, 원본 값이 없으면 숫자를 만들지 않고 '미연동'으로 표시한다. 원본 데이터(RTDB·시트·Apps Script·보안 규칙)는 삭제·변경하지 않았다. 홈 6개 영역 카드의 매장 부제는 '3개 탭', 하위 탭 합계는 27개다. 검증: node --test tests/(109+ pass) · .github/scripts/ci-check.mjs · size-budget.mjs · tools/check_issue8.py 통과, 라이브 https://ehdqkddhksvo.github.io/ PC 1440px·모바일 390px 확인."
 }

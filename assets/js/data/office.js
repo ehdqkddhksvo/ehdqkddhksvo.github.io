@@ -106,7 +106,7 @@ export function weekLabel(week){
 
 /* 업무 → 영역 추정: 화면 이동에만 쓴다(데이터 가공 아님). */
 const AREA_WORDS = [
-  ['store', ['매출', '리뷰', '배민', '요기요', '도미노', '정산', '재고', '메뉴', '푸드코스트', '단체']],
+  ['store', ['매출', '리뷰', '배민', '요기요', '도미노', '정산', '메뉴', '푸드코스트', '손익']],
   ['people', ['근무', '급여', '연차', '상여', '보건증', '교육', '채용', '직원', '인사']],
   ['content', ['블로그', '원고', '키워드', '쇼츠', '숏폼', '릴스', '영상', '발행', '콘텐츠', '호기']],
   ['asset', ['계좌', '카드', '세금', '투자', '자산', '가계부']],
@@ -135,6 +135,36 @@ export function isMetaTask(task){
   return META_TASK_RE.test(task.title || '') || META_TASK_ID_RE.test(task.id || '');
 }
 
+/* 매장 하위 탭이 매출·순익·리뷰 3개로 줄면서 비용·재고·단체주문 탭은 화면에서 사라졌다.
+   그 탭에 속한 업무가 매장 '관련 업무 결과'에 남아 보이지 않도록 매장에서만 제목으로 거른다.
+   화면 필터일 뿐 — /office/tasks 원본과 다른 5개 영역은 건드리지 않는다.
+   (본문(detail)까지 보면 '매출 정산 중 재고 확인' 같은 실제 매장 업무가 같이 빠지므로 제목만 본다) */
+export const STORE_REMOVED_WORDS = ['비용', '재고', '단체주문'];
+const STORE_REMOVED_RE = /(비용|재고|단체\s*주문)/;
+export function isRemovedTabTask(areaId, task){
+  if (areaId !== 'store' || !task) return false;
+  return STORE_REMOVED_RE.test(task.title || '');
+}
+
+/* ── 매장 순익 — 비용 원본 내부 연동 ─────────────────────────
+   비용 탭은 화면에서 제거했지만 그 원본(정산 시트 「비용」)은 순익 계산의 입력으로 남긴다.
+   계산은 값이 있을 때만: 순익 = 매출 − 비용 합계. 값이 없으면 null(지어내지 않음). */
+function money(v){
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const n = Number(String(v == null ? '' : v).replace(/[,\s원₩]/g, ''));
+  return String(v == null ? '' : v).trim() !== '' && Number.isFinite(n) ? n : null;
+}
+export function profitOf(sales, costs){
+  const revenue = money(sales);
+  const items = (Array.isArray(costs) ? costs : [])
+    .map(c => ({ name: String((c && (c.name || c.item)) || ''), amount: money(c && (c.amount != null ? c.amount : c.value)) }))
+    .filter(x => x.amount !== null);
+  if (revenue === null && !items.length) return null;
+  const cost = items.reduce((s, x) => s + x.amount, 0);
+  const profit = revenue === null ? null : revenue - cost;
+  return { revenue, cost, profit, items, margin: revenue ? (revenue - cost) / revenue : null };
+}
+
 /** 영역에 붙는 업무 — 담당 또는 주제어로만 고른다(메타 업무 제외). */
 export function areaTasks(area, tasks){
   if (!area) return { active: [], done: [] };
@@ -142,6 +172,7 @@ export function areaTasks(area, tasks){
      관리센터 자체 업무(메타 업무)는 어느 영역에도 붙이지 않는다. */
   const list = (tasks || []).filter(t => {
     if (isMetaTask(t)) return false;
+    if (isRemovedTabTask(area.id, t)) return false;
     const hay = ((t.title || '') + ' ' + (t.detail || '')).toLowerCase();
     return area.keywords.some(k => hay.includes(k));
   });

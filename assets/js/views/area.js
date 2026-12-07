@@ -7,7 +7,7 @@
 import { watch, release, once, getCached } from '../core/store.js';
 import { DB_URL } from '../core/fb.js';
 import { TASK_WINDOW, taskList, areaTasks, latestSchedule, reviewsOf, keywordsOf, shortsOf, resultText, weekLabel, shiftLabel, shiftClass, scheduleTodayIndex } from '../data/office.js';
-import { areaOf, tabOf, areaStatus, KIND_LABEL, SETTOK } from '../data/sources.js';
+import { areaOf, tabOf, areaStatus, KIND_LABEL, SETTOK, STORE_COST_SOURCE } from '../data/sources.js';
 import { stateBox } from '../ui/state.js';
 import { esc, hhmm, kstDateTime, timeAgo, WEEKDAYS, shiftDate, dash } from '../core/format.js';
 
@@ -143,6 +143,7 @@ function drawPanel(el, area, tab, ui, ctx){
   let body = '';
   switch (tab.provider){
     case 'reviews': body = reviewsPanel(ui, tab, ctx); break;
+    case 'profit': body = profitPanel(tab, ctx); break;
     case 'keywords': body = keywordsPanel(ui, tab, ctx); break;
     case 'shorts': body = shortsPanel(ui, tab, ctx); break;
     case 'schedule': body = schedulePanel(ui, tab, ctx); break;
@@ -161,6 +162,22 @@ function unlinkedPanel(area, tab, ui, ctx){
   const need = tab.need || '원본 시트';
   return `<div class="card"><h3>${esc(tab.name)}</h3><p class="sub">${esc(area.name)} · ${esc(tab.fields ? Object.keys(tab.fields).join(' · ') : '원본 값만 표시')}</p></div>
     ${stateBox('none', { sub: '이 탭의 원본이 아직 연결되지 않았습니다. 숫자를 추정해 채우지 않습니다.', need })}
+    <div class="btnrow"><a class="btn sm ghost" href="${SETTOK}" target="_blank" rel="noopener noreferrer">셋톡에서 연결 요청 ↗</a></div>`;
+}
+
+/* 매장 > 순익 — 「비용」 탭은 화면에서 뺐지만 비용 원본은 순익 계산 입력으로 남긴다(내부 연동 유지). */
+function profitPanel(tab, ctx){
+  const cost = STORE_COST_SOURCE;
+  return `<div class="card"><h3>${esc(tab.name)}</h3>
+      <p class="sub">매장 · 순익 = 매출 − 비용 · 숫자는 원본 값이 들어와야 표시됩니다</p></div>
+    ${stateBox('none', { sub: '순익 원본(정산 시트 「손익」)이 아직 연결되지 않았습니다. 숫자를 추정해 채우지 않습니다.', need: tab.need })}
+    <div class="card" data-cost-link>
+      <h3>비용 데이터 내부 연동 유지</h3>
+      <p class="sub">「비용」 탭은 화면에서만 제거했습니다. 원본(정산 시트 · 「비용」)과 순익 계산 입력은 그대로 남아 있고, 원본 데이터는 삭제하지 않았습니다.</p>
+      <ul class="rows" style="margin-top:8px"><li class="row">
+        <div class="body"><b>비용 합계</b><p>${esc(cost.need)}</p></div>
+        <div class="side"><span class="pill doing">계산 입력</span></div></li></ul>
+    </div>
     <div class="btnrow"><a class="btn sm ghost" href="${SETTOK}" target="_blank" rel="noopener noreferrer">셋톡에서 연결 요청 ↗</a></div>`;
 }
 

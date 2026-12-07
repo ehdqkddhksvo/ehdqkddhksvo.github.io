@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────
-   data/sources.js — 6개 영역 × 30개 하위 탭의 정의와 데이터 출처.
+   data/sources.js — 6개 영역 × 27개 하위 탭의 정의와 데이터 출처.
    ─────────────────────────────────────────────────────────────
    kind:
      linked  — 지금 실제로 읽는 원본이 있다(RTDB /secure · Apps Script)
@@ -14,16 +14,17 @@ export const AREAS = [
     id: 'store', name: '매장', icon: 'store', tone: 'store',
     summary: '도미노피자 금촌점',
     owners: ['코코볼', '포포'],
-    keywords: ['매출', '리뷰', '배민', '요기요', '도미노', '정산', '재고', '푸드코스트', '단체', '메뉴', '손익'],
+    /* 비용·재고·단체주문은 2026-12-07 대표 지시로 화면 탭에서 제거했다(매출·순익·리뷰 3개만 유지).
+       원본 데이터는 삭제하지 않는다 — 비용 원본은 아래 STORE_COST_SOURCE 로 순익 내부 연동에 남긴다. */
+    keywords: ['매출', '리뷰', '배민', '요기요', '도미노', '정산', '푸드코스트', '메뉴', '손익'],
     tabs: [
       { id: 'sales', name: '매출', kind: 'none', src: 'sheets',
         fields: { 'NET SALES': '정산값', 'TOTAL PIE': '정산값' },
         need: '도미노 금촌점 정산 시트 · 탭 "매출" (일자 · NET SALES · TOTAL PIE)' },
-      { id: 'profit', name: '순익', kind: 'none', src: 'sheets', need: '정산 시트 · 탭 "손익" (순익 · 재료비 · 인건비)' },
-      { id: 'cost', name: '비용', kind: 'none', src: 'sheets', need: '정산 시트 · 탭 "비용" (항목 · 금액 · 결제수단)' },
-      { id: 'stock', name: '재고', kind: 'none', src: 'sheets', need: '재고 시트 · 탭 "재고" (품목 · 수량 · 단위 · 기준일)' },
-      { id: 'reviews', name: '리뷰', kind: 'linked', src: 'rtdb', provider: 'reviews' },
-      { id: 'group', name: '단체주문', kind: 'none', src: 'sheets', need: '단체주문 시트 (일시 · 인원 · 금액 · 담당)' }
+      { id: 'profit', name: '순익', kind: 'none', src: 'sheets', provider: 'profit',
+        need: '정산 시트 · 탭 "손익" (순익 · 재료비 · 인건비) + 탭 "비용"',
+        costSource: 'cost' },
+      { id: 'reviews', name: '리뷰', kind: 'linked', src: 'rtdb', provider: 'reviews' }
     ]
   },
   {
@@ -92,13 +93,22 @@ export const AREAS = [
   }
 ];
 
-export const TAB_TOTAL = AREAS.reduce((n, a) => n + a.tabs.length, 0);   /* 30 */
+/* 비용 원본 — 화면 탭은 없앴지만 순익 계산의 입력이므로 정의는 내부에 유지한다.
+   (탭 목록 AREAS 에는 넣지 않는다 → 화면·라우팅·관련 업무에 노출되지 않음) */
+export const STORE_COST_SOURCE = {
+  id: 'cost', name: '비용', src: 'sheets',
+  need: '정산 시트 · 탭 "비용" (항목 · 금액 · 결제수단)',
+  note: '화면 탭에서는 제외 · 순익 = 매출 − 비용 계산의 입력으로 유지'
+};
+
+export const TAB_TOTAL = AREAS.reduce((n, a) => n + a.tabs.length, 0);   /* 27 */
 
 export function areaOf(id){ return AREAS.find(a => a.id === id) || null; }
 export function tabOf(areaId, tabId){
   const a = areaOf(areaId);
   return a ? a.tabs.find(t => t.id === tabId) || null : null;
 }
+/* 구 라우트(#/a/store/cost 등)는 null → 화면이 기본 탭(매출)로 폴백한다. */
 export function areaStatus(a){
   const kinds = a.tabs.map(t => t.kind);
   if (kinds.every(k => k === 'linked')) return 'linked';

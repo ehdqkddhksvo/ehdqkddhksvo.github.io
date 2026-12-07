@@ -108,7 +108,8 @@ function blockConfirm(ui, b, ctx){
   } else {
     body = `<p class="bempty"><b>확인이 필요한 업무가 없습니다.</b><br>기준 · 최근 업무 ${b.basis.tasks}건</p>`;
   }
-  const stale = ui.taskErr ? `<p class="bempty"><b>최신 값을 불러오지 못했습니다.</b><br>${esc(ui.taskErr)} · 저장된 값으로 표시합니다</p>` : '';
+  /* 저장된 값이 없을 때는 아래 오류 상자가 이미 말한다 — '저장된 값으로 표시합니다'를 겹쳐 쓰지 않는다 */
+  const stale = ui.taskErr && ui.tasks.length ? `<p class="bempty"><b>최신 값을 불러오지 못했습니다.</b><br>${esc(ui.taskErr)} · 저장된 값으로 표시합니다</p>` : '';
   return `<div class="bcard confirm" data-block="confirm"><h3><span class="dot"></span>확인 필요</h3>
     <p class="sub">${b.confirm.length ? b.confirm.length + '건 · 대표 확인이 필요한 것만' : '오류·승인·미지정·정체 기준'}</p>${stale}${body}</div>`;
 }

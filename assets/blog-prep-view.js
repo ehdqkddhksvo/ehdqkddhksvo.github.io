@@ -60,7 +60,7 @@ export class BlogPrepView {
     this.showPublished = false;
     this.showOthers = false;
     this.showHidden = false;        /* 숨긴 원고도 필요하면 다시 보고 복원 */
-    this.openImgs = new Set();      /* v25 — 카드를 펼쳤을 때만 썸네일 6장을 불러온다(지연 로딩) */
+    this.openImgs = new Set();      /* 카드를 펼쳤을 때만 썸네일 6장을 불러온다(지연 로딩) */
     this.lastCopy = null;
     this.lastZip = null;
     this.mounted = false;
@@ -419,7 +419,7 @@ export class BlogPrepView {
   onClick(e){
     const btn = e.target.closest('[data-bp-copy],[data-bp-zip],[data-bp-preview],[data-bp-setting],[data-bp-clear],[data-bp-zoom],[data-bp-setstatus],[data-bp-sethidden],[data-bp-expand]');
     if (!btn) return;
-    /* v25 — 카드 펼침: 이때만 이미지 6장을 요청한다(ZIP 은 원본 URL 을 직접 받는다) */
+    /* 카드 펼침: 이때만 이미지 6장을 요청한다(ZIP 은 원본 URL 을 직접 받는다) */
     if (btn.hasAttribute('data-bp-expand')){
       const key = btn.dataset.bpExpand;
       if (this.openImgs.has(key)) this.openImgs.delete(key); else this.openImgs.add(key);
