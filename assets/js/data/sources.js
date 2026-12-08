@@ -1,6 +1,7 @@
 /* ─────────────────────────────────────────────────────────────
    data/sources.js — 4개 영역 × 17개 하위 탭의 정의와 데이터 출처.
    (v32 · 2026-12-08 대표 지시: 자산·신규사업 영역 제거, 개인 > 가족 탭 제거)
+   (v36 · 2026-12-08 대표 지시: 개인 > 건강 탭 제거 → 복권 탭)
    ─────────────────────────────────────────────────────────────
    kind:
      linked  — 지금 실제로 읽는 원본이 있다(RTDB /secure · Apps Script)
@@ -55,24 +56,27 @@ export const AREAS = [
     tabs: [
       { id: 'blog', name: '미발행 원고', kind: 'linked', src: 'apps-script', provider: 'blogPrep' },
       { id: 'keywords', name: '키워드', kind: 'partial', src: 'rtdb', provider: 'keywords' },
-      { id: 'revenue', name: '수익', kind: 'none', src: 'sheets', need: '콘텐츠 수익 시트 (월 · 채널 · 금액)' },
-      { id: 'shorts', name: '숏폼', kind: 'linked', src: 'rtdb', provider: 'shorts' }
+      { id: 'revenue', name: '수익', kind: 'linked', src: 'rtdb', provider: 'revenue', module: 'revenue',
+        need: '부수입·앱테크 기록(/secure/content/appTech) · 기존 수익 대시보드(/secure/dashboard.revenue, 읽기 전용)' },
+      { id: 'shorts', name: '숏폼', kind: 'linked', src: 'rtdb', provider: 'shorts', module: 'shorts',
+        need: '숏폼 대시보드(/secure/dashboard > shorts) · 원클릭 등록 값(/secure/content/shortsState)' }
     ]
   },
   {
     id: 'life', name: '개인', icon: 'life', tone: 'life',
-    summary: '자동이체 · 건강 · 여행',
+    summary: '자동이체 · 복권 · 여행',
     /* '가족' 탭은 2026-12-08 대표 지시로 제거하고 그 자리에 '자동이체'(고정 지출 관리)를 넣었다.
-       가족 구성원 원본(/secure/personal/family)은 건강·일정·여행 기록의 연결 대상이라 지우지 않고
-       내부(LIFE_FAMILY_SOURCE)에 남긴다.
-       주제어 '가족'은 탭 이름이 아니라 업무 매칭용 낱말이라 유지한다(가족 여행·가족 일정 업무). */
+       같은 날 '건강' 탭도 제거하고 그 자리에 '복권'(회차·번호·당첨여부 기록)을 넣었다.
+       가족 구성원 원본(/secure/personal/family)과 건강 기록 원본(/secure/personal/health)은
+       지우지 않고 내부(LIFE_FAMILY_SOURCE)와 저장 형식(data/personal.js)으로 남긴다.
+       주제어 '가족'·'건강'은 탭 이름이 아니라 업무 매칭용 낱말이라 유지한다(가족 여행·건강검진 업무). */
     owners: ['코코볼'],
-    keywords: ['자동이체', '출금', '고정지출', '구독', '여행', '가족', '건강', '일정', '오사카', '만다라트', '로드맵', '비발디', '생활', '복약', '약국', '병원'],
+    keywords: ['자동이체', '출금', '고정지출', '구독', '복권', '로또', '당첨', '여행', '가족', '건강', '일정', '오사카', '만다라트', '로드맵', '비발디', '생활', '복약', '약국', '병원'],
     tabs: [
       { id: 'autopay', name: '자동이체', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
         need: '항목명·출금일·금액·계좌(/secure/personal/autopay)' },
-      { id: 'health', name: '건강', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
-        need: '가족별 진료·검사·복용약·건강기록(/secure/personal/health)' },
+      { id: 'lottery', name: '복권', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
+        need: '회차·번호 6개·보너스·당첨여부(/secure/personal/lottery)' },
       { id: 'travel', name: '여행', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
         need: '여행지·기간·동행인·예약·예산(/secure/personal/travel)' },
       { id: 'schedule', name: '일정', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
@@ -103,12 +107,20 @@ export const HR_SKILL_EDU_SOURCES = [
     note: '화면 탭 제외 · 원본 기록 유지' }
 ];
 
-/* 가족 구성원 원본 — 화면 탭은 없앴지만 건강·일정·여행이 가족 ID로 연결되므로 정의는 내부에 유지한다.
+/* 가족 구성원 원본 — 화면 탭은 없앴지만 일정·여행이 가족 ID로 연결되므로 정의는 내부에 유지한다.
    (탭 목록 AREAS 에는 넣지 않는다 → 화면·라우팅·관련 업무에 노출되지 않는다) */
 export const LIFE_FAMILY_SOURCE = {
   id: 'family', name: '가족 구성원', src: 'rtdb', path: 'secure/personal/family',
-  need: '가족 구성원(/secure/personal/family) — 건강·일정·여행 기록의 연결 대상',
+  need: '가족 구성원(/secure/personal/family) — 일정·여행 기록의 연결 대상',
   note: '화면 탭에서는 제외 · 원본 기록 유지'
+};
+
+/* 건강 기록 원본 — v36(2026-12-08 대표 지시)으로 화면 탭은 '복권'으로 바뀌었지만
+   이미 저장된 기록(/secure/personal/health)은 지우지 않는다. 저장 형식은 data/personal.js 에 남긴다. */
+export const LIFE_HEALTH_SOURCE = {
+  id: 'health', name: '건강 기록', src: 'rtdb', path: 'secure/personal/health',
+  need: '건강 기록(/secure/personal/health) — 진료·검사·복용약·건강기록',
+  note: '화면 탭 제외 · 원본 기록 유지'
 };
 
 /* 자산·신규사업 영역은 2026-12-08 대표 지시로 화면에서 제거했다(홈 카드·네비게이션·라우팅·하위 탭).

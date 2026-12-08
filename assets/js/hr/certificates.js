@@ -9,6 +9,7 @@
      날짜를 만들어 넣지 않는다.
    ───────────────────────────────────────────────────────────── */
 import { certStatus } from './schedule-import.js';
+import { isExcludedName } from './exclusions.js';
 
 export const CERT_SOON_DAYS = 30;
 
@@ -21,6 +22,7 @@ export function certificateRecords(weeks){
   for (const w of sorted){
     for (const r of w.rows){
       if (!r || !r.name) continue;
+      if (isExcludedName(r.name) || isExcludedName(r.section) || isExcludedName(r.role)) continue;   /* 제외 대상은 보건증에도 올리지 않는다 */
       const prev = map.get(r.name) || null;
       const expiry = String(r.certExpiry || '');
       const hasNew = !!expiry;
@@ -94,6 +96,7 @@ export function certificatePayload(list, meta = {}){
   const out = {};
   for (const r of Array.isArray(list) ? list : []){
     if (!r || !r.name) continue;
+    if (isExcludedName(r.name) || isExcludedName(r.section) || isExcludedName(r.role)) continue;   /* 부릉·장재희 등 제외 대상은 저장하지 않는다 */
     out[certKey(r.name)] = {
       name: r.name,
       role: r.role || '',
@@ -116,6 +119,7 @@ export function certificateList(val){
     if (!raw || typeof raw !== 'object') continue;
     const name = String(raw.name || key).trim();
     if (!name) continue;
+    if (isExcludedName(name) || isExcludedName(raw.section) || isExcludedName(raw.role)) continue;   /* 과거 저장값의 제외 대상도 화면에 내보내지 않는다 */
     out.push({
       name, role: String(raw.role || ''), section: String(raw.section || '직원'),
       certExpiry: String(raw.certExpiry || ''), week: String(raw.week || '')

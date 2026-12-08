@@ -4,6 +4,8 @@
    직원 목록은 근무표 원본에서만 만든다(지어내지 않음).
    · /secure/hr/schedules  (이 화면에서 올린 구조화 근무표)
    · /secure/weeklySchedules (기존 원본 — 비어 있을 때만 참고)
+   v36 · 2026-12-08 — 화면에 보이는 직원 이름 마스킹은 core/format.js 의 maskName 을 쓴다
+     (저장 값·키는 원본 이름 그대로, 부릉·장재희 같은 제외 판단도 마스킹 전 원본 이름으로 먼저).
    ───────────────────────────────────────────────────────────── */
 import { once } from '../core/store.js';
 import { isExcludedName } from '../hr/schedule-import.js';
@@ -36,8 +38,9 @@ export async function loadSchedules(){
 
 export function normalizeWeek(week, rec, source){
   const stored = Array.isArray(rec.rows) ? rec.rows : [];
-  /* 부릉(배달대행) 정산·명단 줄은 예전에 저장된 기록에 있어도 화면·집계·전달에서 뺀다. */
-  const kept = stored.filter(r => r && r.name && !isExcludedName(r.name) && !isExcludedName(r.section));
+  /* 부릉·대행비·근무자N·장재희 같은 더미·정산 줄은 예전에 저장된 기록에 있어도 화면·집계·전달·저장에서 뺀다.
+     목록은 hr/exclusions.js 한 곳에 있다. */
+  const kept = stored.filter(r => r && r.name && !isExcludedName(r.name) && !isExcludedName(r.section) && !isExcludedName(r.role));
   const rows = kept.map(r => ({
     name: String(r.name),
     role: r.role || '',
@@ -52,7 +55,8 @@ export function normalizeWeek(week, rec, source){
   return {
     week, weekEnd: rec.weekEnd || weekEndOf(week), rows, counts,
     source, events: Array.isArray(rec.events) ? rec.events.filter(Boolean) : [],
-    uploadedAt: rec.uploadedAt || '', sourceFile: rec.sourceFile || '', sourceSheet: rec.sourceSheet || ''
+    uploadedAt: rec.uploadedAt || '', sourceFile: rec.sourceFile || '', sourceSheet: rec.sourceSheet || '',
+    editedAt: rec.editedAt || '', editedBy: rec.editedBy || ''
   };
 }
 export function isWorking(v){

@@ -1,14 +1,16 @@
 /* ─────────────────────────────────────────────────────────────
-   data/personal.js — 개인 > 자동이체 · 건강 · 일정 · 여행 (순수 함수)
+   data/personal.js — 개인 > 자동이체 · 복권 · 일정 · 여행 (순수 함수)
    ─────────────────────────────────────────────────────────────
    · 자동이체는 가족과 무관하게 독립 저장한다(매월 출금일·금액·계좌).
-   · 가족 ID 하나로 건강·일정·여행을 연결한다.
+   · 복권은 회차·번호 6개·보너스·당첨여부를 사용자가 적은 값 그대로 저장한다.
+     당첨 결과는 계산·추측하지 않는다(확인되지 않은 당첨을 만들어 넣지 않는다).
+   · 가족 ID 하나로 일정·여행을 연결한다.
    · 값이 없으면 만들지 않는다(빈 문자열 유지). 중복 입력은 키로 막는다.
    · 저장 위치는 /secure/personal/... 비공개 영역만 — 공개 저장소·시트에 쓰지 않는다.
    ───────────────────────────────────────────────────────────── */
 
 export const RELATIONS = ['배우자', '자녀', '부모', '형제·자매', '조부모', '기타'];
-export const HEALTH_KINDS = ['진료', '검사', '복용약', '건강기록'];
+export const HEALTH_KINDS = ['진료', '검사', '복용약', '건강기록'];   /* v36 — 화면 탭에서는 빠졌고 원본(/secure/personal/health) 기록 형식만 남긴다. */
 
 export function newKey(prefix = 'p'){
   return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -118,6 +120,79 @@ export function autopayDuplicate(list, rec){
 /** 월 합계 — 금액이 적힌 항목만 더한다(비어 있으면 0) */
 export function autopayMonthlyTotal(list){
   return (Array.isArray(list) ? list : []).reduce((s, a) => s + (Number(a.amount) || 0), 0);
+}
+
+/* ── 복권 ──
+   v36 · 2026-12-08 대표 지시(개인에 건강 빼고 복권 번호·당첨여부).
+   · 당첨여부는 사용자가 적은 값만 쓴다. 번호로 당첨을 계산하거나 추측하지 않는다. */
+export const LOTTERY_COUNT = 6;
+export const LOTTERY_MIN = 1;
+export const LOTTERY_MAX = 45;
+export const LOTTERY_PRIZES = ['미추첨', '미확인', '낙첨', '5등', '4등', '3등', '2등', '1등'];
+export const LOTTERY_WIN_PRIZES = ['5등', '4등', '3등', '2등', '1등'];
+
+/** 번호 문자열·배열 → 숫자 배열. 하나라도 1~45 밖이면 null(잘못된 입력). 빈 값은 []. */
+export function parseLotteryNumbers(v){
+  const raw = Array.isArray(v) ? v : String(v == null ? '' : v).split(/[^0-9]+/).filter(Boolean);
+  const out = [];
+  for (const x of raw){
+    const n = Number(String(x).trim());
+    if (!Number.isInteger(n) || n < LOTTERY_MIN || n > LOTTERY_MAX) return null;
+    out.push(n);
+  }
+  return out;
+}
+/** 화면 표기 — 03 · 07 · 12 · 23 · 31 · 44 */
+export function lotteryText(list){
+  return (Array.isArray(list) ? list : []).map(n => String(n).padStart(2, '0')).join(' · ');
+}
+export function normLottery(raw, id){
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const numbers = parseLotteryNumbers(o.numbers);
+  const bonusNum = o.bonus == null || String(o.bonus).trim() === '' ? null : Number(o.bonus);
+  return {
+    id: id || o.id || newKey('lt'),
+    round: str(o.round, 12),
+    numbers: numbers || [],
+    bonus: Number.isInteger(bonusNum) && bonusNum >= LOTTERY_MIN && bonusNum <= LOTTERY_MAX ? bonusNum : null,
+    prize: LOTTERY_PRIZES.includes(o.prize) ? o.prize : '미확인',
+    memo: str(o.memo, 200),
+    at: Number(o.at) || 0
+  };
+}
+export function lotteryList(val){
+  if (!val || typeof val !== 'object') return [];
+  const out = [];
+  for (const [id, raw] of Object.entries(val)){
+    const r = normLottery(raw, id);
+    if (r) out.push(r);
+  }
+  /* 최신 회차 먼저 — 회차가 없는 기록은 뒤로 */
+  const rank = r => (/^\d+$/.test(r.round) ? Number(r.round) : -1);
+  return out.sort((a, b) => rank(b) - rank(a) || b.at - a.at);
+}
+export function validateLottery(rec){
+  const errs = [];
+  if (!rec.numbers || rec.numbers.length !== LOTTERY_COUNT) errs.push(`번호 ${LOTTERY_COUNT}개를 1~${LOTTERY_MAX} 사이 숫자로 입력해 주세요`);
+  else if (new Set(rec.numbers).size !== rec.numbers.length) errs.push('같은 번호를 두 번 넣을 수 없습니다');
+  if (rec.round && !/^\d{1,4}$/.test(rec.round)) errs.push('회차는 숫자로 입력해 주세요');
+  if (rec.bonus != null && (rec.bonus < LOTTERY_MIN || rec.bonus > LOTTERY_MAX)) errs.push(`보너스 번호는 ${LOTTERY_MIN}~${LOTTERY_MAX} 사이여야 합니다`);
+  if (!LOTTERY_PRIZES.includes(rec.prize)) errs.push('당첨여부를 골라 주세요');
+  return errs;
+}
+export function lotteryDuplicate(list, rec){
+  return (list || []).some(x => x.id !== rec.id && !!rec.round && x.round === rec.round
+    && x.numbers.join(',') === rec.numbers.join(','));
+}
+/** 요약 — 적힌 값만 센다(미확인을 당첨·낙첨으로 바꾸지 않는다). */
+export function lotterySummary(list){
+  const arr = Array.isArray(list) ? list : [];
+  return {
+    total: arr.length,
+    win: arr.filter(x => LOTTERY_WIN_PRIZES.includes(x.prize)).length,
+    lose: arr.filter(x => x.prize === '낙첨').length,
+    unchecked: arr.filter(x => x.prize === '미확인' || x.prize === '미추첨').length
+  };
 }
 
 /* ── 건강 ── */

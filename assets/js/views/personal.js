@@ -1,10 +1,12 @@
 /* ─────────────────────────────────────────────────────────────
-   views/personal.js — 개인 > 자동이체 · 건강 · 일정 · 여행 (+ 2027 만다라트는 별도 모듈)
+   views/personal.js — 개인 > 자동이체 · 복권 · 일정 · 여행 (+ 2027 만다라트는 별도 모듈)
    ─────────────────────────────────────────────────────────────
    · 각 탭 제목 오른쪽 작은 '+ 추가'(터치 44px). 기존 항목을 누르면 수정·삭제.
-   · 새 하위 메뉴는 만들지 않는다(있는 4개 탭 그대로 — v32에서 '가족' 탭을 빼고 '자동이체'를 넣었다).
-   · 가족 ID로 건강·일정·여행을 연결한다. 가족 구성원 원본(/secure/personal/family)은
-     탭으로 열지 않고, 건강 기록을 처음 만들 때(가족이 없을 때)만 등록 버튼을 보인다.
+   · v32: '가족' 탭 → '자동이체'. v36(2026-12-08 대표 지시): '건강' 탭 → '복권'.
+     복권은 회차·번호 6개·보너스·당첨여부를 사용자가 적은 값만 보여 주고,
+     당첨 결과를 앱이 계산·추측해 채우지 않는다.
+   · 가족 ID로 일정·여행을 연결한다. 가족 구성원 원본(/secure/personal/family)은
+     탭으로 열지 않는다.
    · 저장은 /secure/personal/... 비공개 영역만.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
@@ -13,15 +15,16 @@ import { esc } from '../core/format.js';
 import { securePut, secureDelete } from '../core/secure.js';
 import { once, invalidate } from '../core/store.js';
 import {
-  RELATIONS, HEALTH_KINDS, familyList, normFamily, validateFamily, familyDuplicate, familyName, familyNames,
-  healthList, normHealth, validateHealth, healthDuplicate,
+  RELATIONS, familyList, normFamily, validateFamily, familyDuplicate, familyNames,
   personalScheduleList, normPersonalSchedule, validatePersonalSchedule, scheduleDuplicate,
   travelList, normTravel, validateTravel, travelDuplicate, travelDays, newKey, pruneFamilyLinks,
-  autopayList, normAutopay, validateAutopay, autopayDuplicate, autopayMonthlyTotal
+  autopayList, normAutopay, validateAutopay, autopayDuplicate, autopayMonthlyTotal,
+  LOTTERY_PRIZES, LOTTERY_WIN_PRIZES, parseLotteryNumbers, lotteryText, lotteryList, normLottery,
+  validateLottery, lotteryDuplicate, lotterySummary
 } from '../data/personal.js';
 
-const TITLE = { autopay: '자동이체', family: '가족 구성원', health: '건강', schedule: '일정', travel: '여행' };
-const PATH = { autopay: 'autopay', family: 'family', health: 'health', schedule: 'schedule', travel: 'travel' };
+const TITLE = { autopay: '자동이체', family: '가족 구성원', lottery: '복권', schedule: '일정', travel: '여행' };
+const PATH = { autopay: 'autopay', family: 'family', lottery: 'lottery', schedule: 'schedule', travel: 'travel' };
 
 export async function mount(host, ctx, area, tab){
   /* v32: '가족' 탭 제거 · '자동이체' 탭 추가 — 기본 탭은 자동이체. (구 라우트 #/a/life/family → area.js가 기본 탭 폴백) */
@@ -53,16 +56,18 @@ export async function mount(host, ctx, area, tab){
           <div class="body"><b>${esc(a.name)}</b>
             <p>매월 ${a.day ? esc(String(a.day)) + '일' : '출금일 미기록'}${a.amount ? ' · ' + esc(a.amount.toLocaleString('ko-KR')) + '원' : ' · 금액 미기록'}${a.account ? ' · ' + esc(a.account) : ''}${a.memo ? ' · ' + esc(a.memo) : ''}</p></div>
         </li>`).join('')}</ul>` : '<p class="sub" style="margin-top:8px">등록된 자동이체가 없습니다. + 추가로 항목명·출금일·금액을 적어 주세요.</p>';
-    } else if (mode === 'health'){
-      body = S.family.length === 0
-        ? stateBox('none', { sub: '건강 기록은 가족 구성원에 연결됩니다. 먼저 가족을 등록해 주세요.', need: '가족 구성원(/secure/personal/family)' }) +
-          '<div class="btnrow"><button class="btn sm" type="button" data-addfamily>가족 구성원 등록</button></div>'
-        : (S.items.length ? `<ul class="rows" style="margin-top:8px">${S.items.map(h =>
-          `<li class="row" data-edit="${esc(h.id)}" tabindex="0" role="button" aria-label="${esc(h.title)} 수정">
-            <div class="who">${esc((familyName(S.family, h.familyId) || h.memberName || '?').slice(0, 1))}</div>
-            <div class="body"><b>${esc(h.kind)} · ${esc(h.title)}</b>
-              <p>${esc(familyName(S.family, h.familyId) || h.memberName || '가족 미지정')}${h.date ? ' · ' + esc(h.date) : ''}${h.value ? ' · ' + esc(h.value) : ''}${h.memo ? ' · ' + esc(h.memo) : ''}</p></div>
-          </li>`).join('')}</ul>` : '<p class="sub" style="margin-top:8px">등록된 건강 기록이 없습니다.</p>');
+    } else if (mode === 'lottery'){
+      const ls = lotterySummary(S.items);
+      body = S.items.length ? `<ul class="rows" style="margin-top:8px">${S.items.map(l =>
+        `<li class="row" data-edit="${esc(l.id)}" tabindex="0" role="button" aria-label="${esc(roundLabel(l.round))} 복권 수정">
+          <div class="who">복</div>
+          <div class="body"><b>${esc(lotteryText(l.numbers) || '번호 미기록')}</b>
+            <p>${esc(roundLabel(l.round))}${l.bonus != null ? ' · 보너스 ' + esc(String(l.bonus)) : ''}${l.memo ? ' · ' + esc(l.memo) : ''}</p></div>
+          <div class="side"><span class="pill ${prizeTone(l.prize)}">${esc(l.prize)}</span></div>
+        </li>`).join('')}</ul>
+        <p class="footnote" style="margin-top:6px">당첨여부는 앱이 추정하지 않습니다 — 동행복권에서 확인한 값만 적어 주세요. 낙첨 ${ls.lose}건 · 미확인 ${ls.unchecked}건</p>`
+        : '<p class="sub" style="margin-top:8px">등록된 복권이 없습니다. + 추가로 회차·번호 6개를 적어 주세요.</p>'
+          + '<p class="footnote" style="margin-top:6px">당첨여부는 앱이 추정하지 않습니다 — 동행복권에서 확인한 값만 적어 주세요.</p>';
     } else if (mode === 'schedule'){
       body = S.items.length ? `<ul class="rows" style="margin-top:8px">${S.items.map(s =>
         `<li class="row" data-edit="${esc(s.id)}" tabindex="0" role="button" aria-label="${esc(s.title)} 수정">
@@ -82,14 +87,15 @@ export async function mount(host, ctx, area, tab){
     }
     const sub = mode === 'autopay'
       ? `${S.items.length}건 · 월 합계 ${autopayMonthlyTotal(S.items).toLocaleString('ko-KR')}원`
-      : mode === 'family' ? `${S.items.length}명` : mode === 'health' ? `${S.items.length}건 · 가족 ${S.family.length}명` : `${S.items.length}건`;
+      : mode === 'family' ? `${S.items.length}명`
+      : mode === 'lottery' ? `${S.items.length}건 · 당첨 ${lotterySummary(S.items).win}건 · 미확인 ${lotterySummary(S.items).unchecked}건`
+      : `${S.items.length}건`;
     host.innerHTML = `<div class="card">
       <div class="hd"><div><h3>${esc(title)}</h3><p class="sub">${esc(sub)} · 비공개 저장(/secure)</p></div>
         <div class="hdacts">${addBtn}</div></div>
       ${body}
     </div>`;
     host.querySelector('[data-add]')?.addEventListener('click', () => edit(null));
-    host.querySelector('[data-addfamily]')?.addEventListener('click', () => editFamily(null));
     host.querySelectorAll('[data-edit]').forEach(el => {
       const open = () => edit(S.items.find(x => x.id === el.dataset.edit));
       el.addEventListener('click', open);
@@ -112,10 +118,16 @@ export async function mount(host, ctx, area, tab){
       value: Array.isArray(value) ? value : (value ? [value] : []) };
   }
 
+  function roundLabel(round){ return round ? round + '회' : '회차 미기록'; }
+  function prizeTone(prize){
+    if (LOTTERY_WIN_PRIZES.includes(prize)) return 'done';
+    if (prize === '낙첨') return 'wait';
+    return 'doing';   /* 미추첨·미확인 — 결과를 앱이 채우지 않는다 */
+  }
   function edit(rec){
     if (mode === 'autopay') return editAutopay(rec);
     if (mode === 'family') return editFamily(rec);
-    if (mode === 'health') return editHealth(rec);
+    if (mode === 'lottery') return editLottery(rec);
     if (mode === 'schedule') return editSchedule(rec);
     return editTravel(rec);
   }
@@ -188,33 +200,37 @@ export async function mount(host, ctx, area, tab){
     });
   }
 
-  function editHealth(h){
-    if (!S.family.length){ ctx.toast('먼저 가족 구성원을 등록해 주세요'); return; }
+  /* 복권 — 회차·번호 6개·보너스·당첨여부를 적는다. 당첨 결과는 적힌 값만 보여 주고 만들지 않는다. */
+  function editLottery(l){
     openSheet({
-      title: h ? '건강 기록 수정' : '건강 기록 추가',
-      sub: '가족을 고르고 진료·검사·복용약·건강기록 중 하나로 적습니다.',
+      title: l ? '복권 수정' : '복권 추가',
+      sub: '번호 6개(1~45)와 당첨여부를 적습니다. 당첨 결과는 동행복권에서 확인한 값만 골라 주세요.',
       fields: [
-        { name: 'familyId', label: '가족', type: 'select', required: true, value: h ? h.familyId : S.family[0].id,
-          options: S.family.map(x => ({ value: x.id, label: `${x.name} (${x.relation})` })) },
-        { name: 'kind', label: '구분', type: 'select', value: h ? h.kind : '진료', options: HEALTH_KINDS.map(x => ({ value: x, label: x })) },
-        { name: 'title', label: '진료·검사·약 이름', required: true, value: h && h.title, placeholder: '예: 감기 진료, 혈당 검사' },
-        { name: 'date', label: '날짜', type: 'date', required: true, value: h ? h.date : new Date().toISOString().slice(0, 10) },
-        { name: 'value', label: '수치·처방(선택)', type: 'text', value: h && h.value, placeholder: '예: 105/70, 3일분' },
-        { name: 'memo', label: '메모(선택)', type: 'text', value: h && h.memo, wide: true }
+        { name: 'round', label: '회차(선택)', type: 'number', min: '1', step: '1', value: l ? (l.round || '') : '', placeholder: '예: 1150' },
+        { name: 'numbers', label: '번호 6개', required: true, value: l ? l.numbers.join(', ') : '', placeholder: '예: 3, 7, 12, 23, 31, 44', hint: '1~45 사이 숫자 6개 — 쉼표·공간으로 구분' },
+        { name: 'bonus', label: '보너스 번호(선택)', type: 'number', min: '1', max: '45', step: '1', value: l && l.bonus != null ? l.bonus : '' },
+        { name: 'prize', label: '당첨여부', type: 'select', value: l ? l.prize : '미확인', options: LOTTERY_PRIZES.map(x => ({ value: x, label: x })) },
+        { name: 'memo', label: '메모(선택)', type: 'text', value: l && l.memo, wide: true, placeholder: '구매처·금액·자동/수동' }
       ],
-      dangerLabel: h ? '삭제' : '',
+      dangerLabel: l ? '삭제' : '',
       onSubmit: async v => {
-        const member = S.family.find(x => x.id === v.familyId);
-        const next = normHealth({ ...v, memberName: member ? member.name : '', id: h ? h.id : newKey('hl'), at: h ? h.at : Date.now() }, h ? h.id : null);
-        const errs = validateHealth(next || {});
+        const numbers = parseLotteryNumbers(v.numbers);
+        if (numbers == null) return ['번호는 1~45 사이 숫자로 적어 주세요'];
+        const next = normLottery({ ...v, numbers, id: l ? l.id : newKey('lt'), at: l ? l.at : Date.now() }, l ? l.id : null);
+        const errs = validateLottery(next || {});
         if (errs.length) return errs;
-        if (healthDuplicate(S.items, next)) return ['같은 가족·구분·이름·날짜의 기록이 이미 있습니다'];
-        await securePut('personal/health/' + next.id, next);
-        invalidate('personal_health');
-        ctx.toast(h ? '건강 기록을 고쳤습니다' : '건강 기록을 추가했습니다');
+        if (lotteryDuplicate(S.items, next)) return ['같은 회차·번호의 복권이 이미 있습니다'];
+        await securePut('personal/lottery/' + next.id, next);
+        invalidate('personal_lottery');
+        ctx.toast(l ? '복권을 고쳤습니다' : '복권을 추가했습니다');
         await load();
       },
-      onDelete: h ? async () => { await secureDelete('personal/health/' + h.id); invalidate('personal_health'); ctx.toast('건강 기록을 삭제했습니다'); await load(); } : null
+      onDelete: l ? async () => {
+        await secureDelete('personal/lottery/' + l.id);
+        invalidate('personal_lottery');
+        ctx.toast('복권을 삭제했습니다');
+        await load();
+      } : null
     });
   }
 
@@ -282,7 +298,7 @@ export async function mount(host, ctx, area, tab){
       S.family = familyList(fRaw);
       if (mode === 'family') S.items = S.family;
       else if (mode === 'autopay') S.items = autopayList(itemsRaw);
-      else if (mode === 'health') S.items = healthList(itemsRaw);
+      else if (mode === 'lottery') S.items = lotteryList(itemsRaw);
       else if (mode === 'schedule') S.items = personalScheduleList(itemsRaw);
       else S.items = travelList(itemsRaw);
       /* 삭제된 가족 ID 연결은 화면에서만 정리(원본 값은 건드리지 않음) */

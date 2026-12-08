@@ -9,6 +9,25 @@ export function esc(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+/** 이름 마스킹(화면 표시용) — 3자 이상: 첫 글자 + * (길이−2) + 끝 글자 · 2자: 첫 글자 + * · 1자 이하·공백: 그대로.
+    v36 · 2026-12-08 대표 지시(인사 이름 최*은). 저장 값·키는 바꾸지 않고 그리는 단계에서만 쓴다. */
+export function maskName(name){
+  const s = String(name == null ? '' : name).replace(/\s+/g, '');
+  const chars = Array.from(s);
+  if (chars.length <= 1) return s;
+  if (chars.length === 2) return chars[0] + '*';
+  return chars[0] + '*'.repeat(chars.length - 2) + chars[chars.length - 1];
+}
+
+/** 문장 안에 섞인 직원 이름을 가린다(업로드 미리보기·오류 문구). 긴 이름부터 바꿔 부분 겹침을 막는다. */
+export function maskNamesIn(text, names){
+  let s = String(text == null ? '' : text);
+  const list = [...new Set((Array.isArray(names) ? names : []).map(n => String(n == null ? '' : n).trim()).filter(n => n.length >= 2))]
+    .sort((a, b) => b.length - a.length);
+  for (const n of list) s = s.split(n).join(maskName(n));
+  return s;
+}
+
 const num = v => (v === 0 || v) && String(v).trim() !== '' && isFinite(Number(v)) ? Number(v) : null;
 
 export function msOf(v){

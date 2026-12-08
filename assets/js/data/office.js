@@ -3,10 +3,12 @@
    ─────────────────────────────────────────────────────────────
    · 업무(/office/tasks): 화면에 필요한 만큼만 최근 순으로 읽는다(orderBy at, limit).
    · 리뷰·키워드·숏폼(/secure/dashboard): 있는 필드만 그대로 보여준다.
-   · 근무표(/secure/weeklySchedules): 주 시작일 키 중 최신 1주.
+   · 근무표(/secure/weeklySchedules): 주 시작일 키 중 최신 1주. 부릉·대행비·근무자N·장재희 같은
+     더미·정산 줄은 예전 저장값에 있어도 화면·집계에서 빼고 출근 인원을 다시 센다.
    · 값이 없으면 null → 화면은 '미연동' 또는 '빈 상태'. 만들어 넣지 않는다.
    ───────────────────────────────────────────────────────────── */
 import { msOf, normStatus, progressOf, firstLine, short, kstDate, mmdd, mondayOf, shiftDate } from '../core/format.js';
+import { isExcludedName } from '../hr/exclusions.js';
 
 export const TASK_WINDOW = { briefing: 20, summary: 60, detail: 60 };
 
@@ -152,7 +154,7 @@ const AREA_WORDS = [
   ['store', ['매출', '리뷰', '배민', '요기요', '도미노', '정산', '메뉴', '푸드코스트', '손익']],
   ['people', ['근무', '급여', '연차', '상여', '보건증', '교육', '채용', '직원', '인사']],
   ['content', ['블로그', '원고', '키워드', '쇼츠', '숏폼', '릴스', '영상', '발행', '콘텐츠', '호기']],
-  ['life', ['여행', '가족', '건강', '오사카', '만다라트', '비발디', '생활']]
+  ['life', ['여행', '가족', '건강', '복권', '로또', '당첨', '오사카', '만다라트', '비발디', '생활']]
 ];
 export function guessArea(t){
   const hay = (t.title + ' ' + (t.detail || '')).toLowerCase();
@@ -348,17 +350,22 @@ export function latestSchedule(val){
   if (!weeks.length) return null;
   const week = weeks[weeks.length - 1];
   const o = val[week] || {};
-  const rows = (Array.isArray(o.rows) ? o.rows : []).filter(r => r && r.name && Array.isArray(r.days));
+  const stored = (Array.isArray(o.rows) ? o.rows : []).filter(r => r && r.name && Array.isArray(r.days));
+  /* 여기서도 제외 대상은 보여 주지 않는다 — 예전 저장값에 남아 있어도 화면·집계에 안 나온다 */
+  const rows = stored.filter(r => !isExcludedName(r.name) && !isExcludedName(r.section) && !isExcludedName(r.role))
+    .map(r => ({
+      name: String(r.name), role: r.role || '직원', hours: r.hours === undefined ? null : Number(r.hours),
+      days: r.days.map(v => String(v || ''))
+    }));
   if (!rows.length) return null;
+  const counts = Array.isArray(o.counts) && o.counts.length === 7 && rows.length === stored.length ? o.counts
+    : [0, 1, 2, 3, 4, 5, 6].map(i => rows.filter(r => shiftClass(r.days[i]) === 'work').length);
   return {
     week,
     weeks: weeks.length,
     events: Array.isArray(o.events) ? o.events.filter(Boolean).map(String) : [],
-    rows: rows.map(r => ({
-      name: String(r.name), role: r.role || '직원', hours: r.hours === undefined ? null : Number(r.hours),
-      days: r.days.map(v => String(v || ''))
-    })),
-    counts: Array.isArray(o.counts) ? o.counts : []
+    rows,
+    counts
   };
 }
 export const SHIFT_TEXT = { R: '휴무', Y: '휴무', G: '불가', O: '10:30–22:00' };

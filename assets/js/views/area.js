@@ -9,10 +9,10 @@
    ───────────────────────────────────────────────────────────── */
 import { watch, release, once } from '../core/store.js';
 import { DB_URL } from '../core/fb.js';
-import { TASK_WINDOW, TASK_STATUSES, STATUS_LABEL, taskStatusCounts, tasksByStatus, taskLine, latestSchedule, reviewsOf, keywordsOf, shortsOf, weekLabel, shiftLabel, shiftClass, scheduleTodayIndex } from '../data/office.js';
+import { TASK_WINDOW, TASK_STATUSES, STATUS_LABEL, taskStatusCounts, tasksByStatus, taskLine, latestSchedule, reviewsOf, keywordsOf, weekLabel, shiftLabel, shiftClass, scheduleTodayIndex } from '../data/office.js';
 import { areaOf, tabOf, areaStatus, KIND_LABEL, STORE_COST_SOURCE } from '../data/sources.js';
 import { stateBox } from '../ui/state.js';
-import { esc, kstDateTime, WEEKDAYS, shiftDate, dash } from '../core/format.js';
+import { esc, kstDateTime, WEEKDAYS, shiftDate, dash, maskName } from '../core/format.js';
 
 const PROVIDERS = new Set(['reviews', 'schedule', 'keywords', 'shorts', 'blogPrep']);
 const PAGE = 20;
@@ -161,7 +161,6 @@ function drawPanel(el, area, tab, ui, ctx){
     case 'reviews': body = reviewsPanel(ui, tab, ctx); break;
     case 'profit': body = profitPanel(tab, ctx); break;
     case 'keywords': body = keywordsPanel(ui, tab, ctx); break;
-    case 'shorts': body = shortsPanel(ui, tab, ctx); break;
     case 'schedule': body = schedulePanel(ui, tab, ctx); break;
     default: body = unlinkedPanel(area, tab, ui, ctx);
   }
@@ -254,32 +253,6 @@ function keywordsPanel(ui, tab, ctx){
     <div class="footnote">대시보드에 기록된 값만 표시합니다. 순위·키워드를 새로 계산하지 않습니다.</div>`;
 }
 
-function shortsPanel(ui, tab, ctx){
-  if (ui.dashLoading) return `<div class="card"><p class="sub">숏폼 현황을 불러오는 중…</p></div>`;
-  if (ui.dashErr){
-    if (/권한/.test(ui.dashErr)) return stateBox('denied', { sub: '/secure/dashboard 는 허용 계정만 읽습니다.' });
-    return stateBox('error', { sub: ui.dashErr }) + retryButton('dash');
-  }
-  const s = shortsOf(ui.dash);
-  if (!s){
-    return stateBox('empty', { sub: '대시보드에 숏폼 값이 아직 없습니다.' }) + retryButton('dash');
-  }
-  const mk = v => String(v) === 'O' || String(v) === '✓' ? '<span class="pill done">✓</span>' : '<span class="pill wait">·</span>';
-  const rows = s.items.map(it => `<li class="row"><div class="body"><b>${esc(it.no)}편 · ${esc(it.title)}</b></div>
-    <div class="side" style="display:flex;gap:3px">${mk(it.video)}${mk(it.audio)}${mk(it.final)}${mk(it.upload)}</div></li>`).join('');
-  const sm = s.summary || {};
-  return `<div class="card"><h3>${esc(s.series || '숏폼')}</h3>
-      <p class="sub">${esc(s.sub || '')}${s.updatedAt ? ' · 기준 ' + esc(s.updatedAt) : ''}</p>
-      <div class="wshd" style="margin-top:8px;grid-template-columns:1fr"><span>영상 · 소리 · 완성본 · 업로드</span></div>
-      <ul class="rows" style="margin-top:6px">${rows || '<li class="row"><div class="body"><b>항목 없음</b></div></li>'}</ul>
-      <div class="tiles" style="margin-top:9px">
-        <div class="tile"><div class="v">${esc(dash(sm.video))}</div><div class="l">영상</div></div>
-        <div class="tile"><div class="v">${esc(dash(sm.audio))}</div><div class="l">소리 입힌 편</div></div>
-        <div class="tile"><div class="v">${esc(dash(sm.final))}</div><div class="l">완성본</div></div>
-        <div class="tile"><div class="v">${esc(dash(sm.upload))}</div><div class="l">업로드</div></div>
-      </div></div>`;
-}
-
 function schedulePanel(ui, tab, ctx){
   if (ui.schedErr){
     if (/권한/.test(ui.schedErr)) return stateBox('denied', { sub: '근무표(/secure/weeklySchedules)는 허용 계정만 읽습니다.' });
@@ -294,7 +267,7 @@ function schedulePanel(ui, tab, ctx){
   const head = `<div class="wshd"><span>${s.week.slice(5).replace('-', '.')}~${shiftDate(s.week, 6).slice(5).replace('-', '.')}</span>
     <span class="wd">${WEEKDAYS.map((d, i) => `<span style="${i === today ? 'color:var(--dg-700);font-weight:800' : ''}">${d}</span>`).join('')}</span></div>`;
   const chip = v => v === 'O' ? '10-22' : (v === 'R' || v === 'Y') ? '휴' : v === 'G' ? '불가' : (v ? v.slice(0, 5) : '—');
-  const rows = s.rows.map(r => `<div class="wsrow"><div class="nm">${esc(r.name)}<small>${esc(r.role)}${r.hours != null ? ' · ' + r.hours + 'h' : ''}</small></div>
+  const rows = s.rows.map(r => `<div class="wsrow"><div class="nm">${esc(maskName(r.name))}<small>${esc(r.role)}${r.hours != null ? ' · ' + r.hours + 'h' : ''}</small></div>
     <div class="days">${r.days.map((v, i) => `<span class="d ${shiftClass(v)}" title="${esc(WEEKDAYS[i] + ' · ' + shiftLabel(v))}"${i === today ? ' style="outline:1px solid var(--dg-500)"' : ''}>${esc(chip(v))}</span>`).join('')}</div></div>`).join('');
   const evs = s.events.length ? `<div class="events">${s.events.map(e => `<span>${esc(e)}</span>`).join('')}</div>` : `<p class="footnote" style="margin-top:8px">등록된 행사 없음</p>`;
   const counts = s.counts && s.counts.length ? `<div class="footnote" style="margin-top:8px">출근 인원 · ${s.counts.map(n => esc(n)).join(' · ')}명</div>` : '';
@@ -315,7 +288,7 @@ async function mountBlog(el, area, tab, ui, ctx){
   }
   panel.innerHTML = `<div class="card"><p class="sub">원고 목록을 불러오는 중…</p></div>`;
   try {
-    const mod = await import('../../blog-prep-view.js?v=32');
+    const mod = await import('../../blog-prep-view.js?v=36');
     const host = document.createElement('div');
     host.className = 'bp-host';
     panel.innerHTML = '';

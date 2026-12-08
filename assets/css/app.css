@@ -463,7 +463,6 @@ html[data-theme="dark"] .bp-img figcaption{color:var(--muted)}
 .navb{width:38px;height:38px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--text);
   font-size:11px;cursor:pointer}
 .navb[disabled]{opacity:.35}
-.wknav .mini2{margin-left:auto}
 
 /* 근무표 표 — 이름 · 요일(출근/퇴근) · 시간 (v32: 보건증 열은 인사 > 보건증 탭으로 이동) */
 .hrws .wshd,.hrws .wsrow{grid-template-columns:74px 1fr 34px;gap:6px}
@@ -476,6 +475,52 @@ html[data-theme="dark"] .bp-img figcaption{color:var(--muted)}
 .hrws .days .d.offday{background:transparent;border:0;color:var(--faint)}
 .hrws .hr{font:700 10.5px/1 var(--font);text-align:center;color:var(--muted)}
 .hrws .cert{display:flex;justify-content:center}
+
+/* ── v33 — 근무표 수정 (편집 툴바 · 셀 편집기) ──
+   버튼은 보기에는 작게, 누르는 영역은 44px 이상(모바일 360/390). */
+.schacts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.schacts .mini-btn{min-height:44px}
+.schacts .mini-btn.primary{background:var(--dg-900);color:#F6F0E2;border-color:var(--dg-900);font-weight:800;padding:0 14px}
+.schacts .mini-btn.primary:hover{background:var(--dg-700)}
+.schacts .mini-btn.primary[disabled]{background:var(--ivory-200);color:var(--faint);border-color:var(--line)}
+html[data-theme="dark"] .schacts .mini-btn.primary{color:#12352A;background:#B9E2CE;border-color:#B9E2CE}
+.schacts .editbtn{letter-spacing:.01em}
+.schacts .editmode{font-size:10.5px;color:var(--muted);min-height:0}
+.wsedt{margin-top:8px;padding:9px 11px;border-radius:12px;border:1px solid color-mix(in srgb,var(--dg-500) 32%,transparent);
+  background:color-mix(in srgb,var(--dg-500) 7%,transparent);display:grid;gap:7px}
+.wsedt.hint{padding:10px 11px}
+.wsedt-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.wsedt-h b{font:800 12px/1.25 var(--font)}
+.wsedt-h span{font-size:10px;color:var(--muted)}
+.wsedt-h .echip.close{margin-left:auto;min-height:32px;padding:0 8px;font-weight:600;color:var(--muted);background:transparent}
+.wsedt-hint{font-size:10.5px;color:var(--muted);line-height:1.5}
+.wsedt-o{display:flex;flex-wrap:wrap;gap:5px}
+.echip{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 11px;border-radius:9px;
+  border:1px solid var(--line);background:var(--card);color:var(--text);font:700 11px/1 var(--font);cursor:pointer;
+  touch-action:manipulation}
+.echip:hover{background:var(--ivory-100)}
+.echip.on{background:color-mix(in srgb,var(--dg-500) 16%,var(--card));border-color:color-mix(in srgb,var(--dg-500) 42%,transparent);color:var(--dg-700)}
+html[data-theme="dark"] .echip.on{color:#B9E2CE}
+.wsedt-t{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wsedt-t label{display:inline-flex;align-items:center;gap:5px;font:600 10.5px/1 var(--font);color:var(--muted)}
+.wsedt-t input[type="time"]{min-height:38px;padding:0 6px;border-radius:9px;border:1px solid var(--line);
+  background:var(--card);color:var(--text);font:700 12px/1 var(--font)}
+.wsedt-t .mini2{margin-left:auto;min-height:38px}
+.hrws .days button.d{width:100%;padding:0;font-family:inherit;font-size:inherit;line-height:inherit;cursor:pointer;
+  touch-action:manipulation}
+.hrws .days button.d:hover{border-color:color-mix(in srgb,var(--dg-500) 45%,transparent)}
+.hrws .days button.d:focus-visible{outline:2px solid var(--dg-500);outline-offset:1px}
+.hrws .wsrow.sel{border-color:color-mix(in srgb,var(--dg-500) 45%,transparent);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--dg-500) 22%,transparent)}
+.hrws.editing .wsrow{border-style:dashed}
+.hrws.editing .wsrow.sel{border-style:solid}
+/* 좁은 화면에서도 셀을 누르기 쉽게 — 편집 중에는 표만 가로로 조금 밀린다(페이지는 넘치지 않음) */
+.panel>.card{min-width:0}
+.hrsch{min-width:0}
+.hrws.editing{overflow-x:auto;overflow-y:hidden;padding-bottom:2px;max-width:100%}
+.hrws.editing .wshd,.hrws.editing .wsrow{min-width:440px}
+.hrws.editing .days .d{height:38px}
+.footnote .saved{color:var(--muted)}
 .certb{display:inline-flex;align-items:center;gap:2px;padding:3px 6px;border-radius:999px;font:700 9px/1 var(--font);
   white-space:nowrap;background:var(--ivory-200);color:var(--muted);border:1px solid transparent}
 .certb b{font-weight:800}
@@ -541,6 +586,8 @@ textarea.finput{min-height:70px;resize:vertical}
   .fsheet .fform{grid-template-columns:1fr}
   .hrws .wshd,.hrws .wsrow{grid-template-columns:62px 1fr 26px;gap:3px}
   .hrws .days .d{font-size:8px}
+  .wsedt{padding:8px 9px}
+  .wsedt-t .mini2{margin-left:0}
 }
 
 /* 만다라트 9×9 */
@@ -586,19 +633,7 @@ html[data-theme="dark"] .mcell.item.done .mk{border-color:#8FD3B6}
 .mstep ol{margin:4px 0 0;padding-left:16px;display:grid;gap:1px;font-size:10.5px;line-height:1.45}
 #modal .err{font-size:11px;color:var(--bad);line-height:1.5;min-height:0}
 
-/* 인쇄 — A4 가로, 근무표만 (인쇄 버튼과 Ctrl+P 모두 같은 결과) */
-@media print{
-  @page{ size:A4 landscape; margin:10mm }
-  .topbar,.tabs,#foot,.tsum,.tdetail,.footnote,.wknav,.hdacts,.ahead,#toast{display:none !important}
-  #main{max-width:none;padding:0}
-  .card{border:0;box-shadow:none;padding:0;background:#fff}
-  .hrsch{border:0;box-shadow:none;padding:0}
-  .hrws .wshd,.hrws .wsrow{grid-template-columns:120px 1fr 44px}
-  .hrws .days .d{height:34px;font-size:9px;background:#fff !important;color:#111 !important;border:1px solid #bbb !important}
-  .hrws .days .d.offday{border:0 !important;color:#ccc !important}
-  .certb{background:#fff !important;color:#111 !important;border:1px solid #bbb !important}
-  .wsrow{break-inside:avoid;background:#fff !important;border:1px solid #ccc !important}
-}
+/* 인쇄/출력 — 2026-12-08 지시로 근무표 인쇄 버튼·인쇄 전용 스타일을 없앴다(브라우저 기본 인쇄만 남는다) */
 
 .acard.chat-card{--ac:#FAE275;color:var(--text);text-decoration:none}
 
@@ -795,4 +830,115 @@ html[data-theme="dark"] .tbtn.toktok{color:#F6F0E2}
 @media (max-width:420px){
   .brand span{display:none}
   .tbtn.toktok{padding:0 9px;font-size:11px}
+}
+
+/* ═════════════════════════════════════════════════════════════
+   v34 — 콘텐츠 > 숏폼 원클릭(2026-12-08 대표 지시)
+   영상다운 · 대본다운 · 영상업로드 — 카드마다 한 줄 3버튼, 터치 높이 44px 이상.
+   PC 1440 은 3열 카드, 모바일 390/360 은 1열 카드 안에서 3버튼이 한 줄로 유지된다.
+   ═════════════════════════════════════════════════════════════ */
+.scwrap{display:grid;gap:10px}
+.scgrid{display:grid;gap:10px}
+/* 카드 폭은 최소 300px — 넓은 화면에서도 버튼 3개가 한 줄에 눌리지 않게 */
+@media (min-width:561px){ .scgrid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))} }
+.sccard{display:flex;flex-direction:column;gap:0}
+.schd{display:flex;align-items:flex-start;gap:9px}
+.scno{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:26px;padding:0 8px;
+  border-radius:8px;background:var(--ivory-200);color:var(--dg-700);font:800 11px/1 var(--font)}
+.scbody{min-width:0;flex:1}
+.sctitle{display:block;font:700 13.5px/1.35 var(--font);letter-spacing:-.01em;color:var(--text);word-break:keep-all}
+.scflags{margin:5px 0 0;font:600 10.5px/1.4 var(--font);color:var(--muted);display:flex;flex-wrap:wrap;gap:5px 9px}
+.scflags span{white-space:nowrap}
+.scflags b{font-weight:800;color:var(--faint)}
+.scflags b.on{color:var(--ok)}
+.sccard .pill[data-sc-upbadge]{flex:0 0 auto;margin-left:2px}
+.scacts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+.scbtn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 6px;
+  border-radius:11px;border:1px solid var(--line);background:var(--ivory-100);color:var(--text);
+  font:700 11.5px/1.2 var(--font);letter-spacing:-.02em;cursor:pointer;touch-action:manipulation;white-space:nowrap}
+.scbtn:hover{background:var(--ivory-200)}
+.scbtn:active{transform:scale(.98)}
+.scbtn[disabled]{opacity:.55;cursor:progress}
+.scbtn[data-sc="upload"]{background:var(--dg-900);border-color:var(--dg-900);color:#FDFBF6}
+html[data-theme="dark"] .scbtn[data-sc="upload"]{background:var(--dg-500);border-color:var(--dg-500);color:#0E1512}
+.scbtn:focus-visible{outline:2px solid var(--dg-500);outline-offset:2px}
+.schint{margin:8px 0 0;font-size:10.5px;line-height:1.45;color:var(--faint)}
+.scfoot{display:flex;align-items:center;gap:8px;margin-top:8px}
+.scfoot .schint{flex:1;min-width:0;margin:0}
+.scfoot .sccopy{flex:0 0 auto;min-height:44px;padding:0 10px;font-size:10.5px;background:transparent;color:var(--muted)}
+.scnote{margin:8px 0 0;font-size:11px;line-height:1.5;color:var(--muted)}
+.scnote .scro{color:var(--faint)}
+.scsheet h2{font-size:15.5px}
+.scfilebox{margin:12px 0 0;padding:10px 11px;border:1px dashed var(--line);border-radius:11px;background:var(--ivory-100)}
+.scfilebox>b{display:block;font:700 11.5px/1.3 var(--font);color:var(--text)}
+.scfilebox>p{margin:4px 0 8px;font-size:10.5px;line-height:1.5;color:var(--muted)}
+.scfilebox input[type="file"]{width:100%;min-height:44px;padding:9px 8px;border:1px solid var(--line);border-radius:9px;
+  background:var(--card);color:var(--text);font:600 11px/1.3 var(--font)}
+.scfileinfo{margin-top:7px;font-size:10.5px;line-height:1.45;color:var(--faint)}
+.scfileinfo.on{color:var(--text)}
+.scchk{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;min-height:44px;font:600 11.5px/1.45 var(--font);color:var(--text)}
+.scchk input{flex:0 0 auto;width:18px;height:18px;margin-top:2px;accent-color:var(--dg-700)}
+.scchk small{display:block;font-weight:500;color:var(--faint)}
+.scsheet .btnrow{margin-top:10px}
+.scsheet .fhint{display:block;margin-top:4px;font-size:10px;line-height:1.45;color:var(--faint)}
+@media (max-width:359px){
+  .scbtn{font-size:10.5px;padding:0 4px}
+  .scno{min-width:32px;padding:0 6px}
+}
+
+/* ═════════════════════════════════════════════════════════════
+   v35 — 콘텐츠관리 > 수익: 부수입·앱테크 현황 (2026-12-08 대표 지시)
+   요약 4칸 · 설문 패널 12곳(달성률 막대) · 오늘 응모 이벤트 · 입력 시트.
+   터치 타겟(버튼·입력·체크) 44px 이상, PC 는 패널 2열 · 390/360 은 1열.
+   ═════════════════════════════════════════════════════════════ */
+.atwrap{display:grid;gap:10px}
+.atrev{border-color:color-mix(in srgb,var(--dg-500) 26%,var(--line))}
+.atrevrows .row .body b{font-size:12px}
+.atrevrows .row .side span{font:700 12px/1.3 var(--font);color:var(--text)}
+.atnote{margin:6px 0 0;font-size:10.5px;line-height:1.5;color:var(--muted)}
+.at4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.at4 .tile .v{font-size:17px}
+.at4 .tile .l{font-size:9.8px;line-height:1.45}
+.atplist{display:grid;gap:8px}
+.atp{display:grid;gap:7px;padding:10px 11px;border:1px solid var(--line);border-radius:12px;background:var(--ivory-100)}
+.atp.paused{opacity:.6}
+.atphead{display:flex;align-items:center;gap:6px}
+.atpname{flex:1;min-width:0;font:700 12.5px/1.35 var(--font);letter-spacing:-.01em;color:var(--text);word-break:keep-all}
+.atpmain{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap}
+.atpval{font:800 17px/1.1 var(--font);letter-spacing:-.02em}
+.atpth{font:600 10.5px/1.2 var(--font);color:var(--muted)}
+.atppct{margin-left:auto;font:800 11px/1 var(--font);color:var(--dg-700)}
+html[data-theme="dark"] .atppct{color:#8FD6B6}
+.atbar{position:relative;height:8px;border-radius:999px;background:var(--ivory-300);overflow:hidden}
+html[data-theme="dark"] .atbar{background:#28352E}
+.atbar>i{display:block;height:100%;border-radius:999px;background:var(--dg-500);transition:width .2s ease}
+.atpfoot{display:flex;flex-wrap:wrap;gap:3px 10px;font:600 9.8px/1.45 var(--font);color:var(--faint)}
+.atbtn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;
+  border-radius:11px;border:1px solid var(--line);background:var(--card);color:var(--text);
+  font:700 11.5px/1.2 var(--font);letter-spacing:-.02em;cursor:pointer;touch-action:manipulation;white-space:nowrap}
+.atbtn:hover{background:var(--ivory-200)}
+.atbtn:active{transform:scale(.98)}
+.atbtn[disabled]{opacity:.55;cursor:progress}
+.atbtn:focus-visible{outline:2px solid var(--dg-500);outline-offset:2px}
+.atev .side{gap:5px}
+.atevents .state{margin-top:8px}
+.atfields{display:grid;gap:8px}
+.atfields .ffield>span{font:600 10.5px/1.3 var(--font);color:var(--muted)}
+.atfields .ffield>span i{color:var(--bad);font-style:normal}
+.atsheet select.finput{min-height:44px;background:var(--card)}
+.atcheck{display:flex;align-items:flex-start;gap:8px;min-height:44px;font:600 11.5px/1.45 var(--font);color:var(--text)}
+.atcheck input{flex:0 0 auto;width:18px;height:18px;margin-top:2px;accent-color:var(--dg-700)}
+.atcheck small{display:block;font-weight:500;color:var(--faint)}
+.atmetaline{margin:2px 0 0;font-size:10.5px;color:var(--faint)}
+.atmetaline a{color:var(--dg-700);font-weight:700}
+.atsheet h2{font-size:15.5px}
+@media (min-width:561px){
+  .at4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .atplist{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .atfields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .atfields .ffield.wide{grid-column:1/-1}
+}
+@media (max-width:359px){
+  .atbtn{padding:0 9px;font-size:11px}
+  .atpval{font-size:15.5px}
 }

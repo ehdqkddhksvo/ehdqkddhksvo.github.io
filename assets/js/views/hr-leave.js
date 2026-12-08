@@ -5,10 +5,11 @@
    · 잔여 = 확정 부여 + 조정/이월 − 사용. 부여 기록이 없으면 '미확인'(0으로 만들지 않음).
    · 법정/자체는 기록에 적힌 값만 센다 — 법정 발생량을 추정하지 않는다.
    · 저장: /secure/hr/leave/{id} (비공개). 같은 직원·날짜·구분 중복 등록은 막는다.
+   · v36 — 화면에 보이는 직원 이름은 가운데 * (maskName). 저장 값·중복 판정은 원본 이름 그대로.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { openSheet } from '../ui/sheet.js';
-import { esc } from '../core/format.js';
+import { esc, maskName } from '../core/format.js';
 import { securePut, secureDelete } from '../core/secure.js';
 import { once, invalidate } from '../core/store.js';
 import { loadSchedules, employeeNamesOf, todayKst } from './hr-common.js';
@@ -43,7 +44,7 @@ export async function mount(host, ctx){
         const rem = s.unknown
           ? `<span class="dimv" title="부여 기록이 없어 잔여를 계산하지 않습니다">미확인</span>`
           : `<b>${esc(daysLabel(s.remaining))}</b>`;
-        return `<div class="lvrow"><div class="nm">${esc(n)}</div>
+        return `<div class="lvrow"><div class="nm">${esc(maskName(n))}</div>
           <div class="cells"><span>부여 <b>${s.granted ? esc(daysLabel(s.granted)) : '—'}</b></span>
             <span>사용 <b>${s.used ? esc(daysLabel(s.used)) : '—'}</b></span>
             <span>조정·이월 <b>${(s.adjusted + s.carried) ? esc(daysLabel(s.adjusted + s.carried)) : '—'}</b></span>
@@ -54,9 +55,9 @@ export async function mount(host, ctx){
       }).join('');
       const recs = S.list.filter(r => r.year === S.year).slice(0, 40);
       const recRows = recs.length ? `<ul class="rows" style="margin-top:8px">${recs.map(r =>
-        `<li class="row" data-edit="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(r.employee)} ${esc(r.kind)} ${esc(r.date)} 수정">
+        `<li class="row" data-edit="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(maskName(r.employee))} ${esc(r.kind)} ${esc(r.date)} 수정">
           <div class="who">${esc((r.kind || '?').slice(0, 1))}</div>
-          <div class="body"><b>${esc(r.employee)} · ${esc(r.kind || '미분류')} ${esc(daysLabel(r.amount))}</b>
+          <div class="body"><b>${esc(maskName(r.employee))} · ${esc(r.kind || '미분류')} ${esc(daysLabel(r.amount))}</b>
             <p>${esc(r.date || '')}${r.basis ? ' · ' + esc(r.basis) : ''}${r.validTo ? ' · 유효 ' + esc(r.validFrom || '') + '~' + esc(r.validTo) : ''}${r.memo ? ' · ' + esc(r.memo) : ''}</p></div>
         </li>`).join('')}</ul>` : '<p class="footnote" style="margin-top:8px">이 해에 등록된 기록이 없습니다.</p>';
       body = `<div class="lvsum" style="margin-top:8px">${rows}</div>
@@ -76,8 +77,9 @@ export async function mount(host, ctx){
 
   function employeeField(value){
     if (S.employees.length){
+      /* v36 — 표시 이름만 가린다. select 의 value(저장·매칭 키)는 원본 이름 그대로다. */
       return { name: 'employee', label: '직원', type: 'select', required: true, value: value || S.employees[0].name,
-        options: S.employees.map(e => ({ value: e.name, label: e.role ? `${e.name} (${e.role})` : e.name })) };
+        options: S.employees.map(e => ({ value: e.name, label: `${maskName(e.name)}${e.role ? ` (${e.role})` : ''}` })) };
     }
     return { name: 'employee', label: '직원', type: 'text', required: true, value: value || '', placeholder: '이름' };
   }

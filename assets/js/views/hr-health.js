@@ -6,9 +6,10 @@
      원본은 /secure/hr/certificates (이름별 1건). 없으면 근무표 주차에서 그대로 계산한다.
    · 만료까지 30일 이하면 '만료 임박', 이미 지났으면 '재발급 필요' — 배지·강조·상단 안내.
    · 값은 원본 그대로. 만료일이 없으면 '미등록'으로 두고 날짜를 만들지 않는다.
+   · v36 — 화면에 보이는 직원 이름은 가운데 * (maskName). 연동 값(/secure/hr/certificates)은 원본 이름 그대로.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
-import { esc } from '../core/format.js';
+import { esc, maskName } from '../core/format.js';
 import { once } from '../core/store.js';
 import { loadSchedules, todayKst } from './hr-common.js';
 import { certificateList, certificateRecords, certWatch, certSummary, certNotice, CERT_SOON_DAYS } from '../hr/certificates.js';
@@ -57,8 +58,8 @@ export async function mount(host, ctx){
     const tone = r.tone;
     const badge = tone === 'ok' ? '' : `<span class="certb ${tone}">${esc(r.badge)}${r.detail ? ' · ' + esc(r.detail) : ''}</span>`;
     return `<li class="row certrow ${tone}">
-      <div class="who">${esc(r.name.slice(0, 1))}</div>
-      <div class="body"><b>${esc(r.name)}${r.role ? ' ' + esc(r.role) : ''}</b>
+      <div class="who">${esc(maskName(r.name).slice(0, 1))}</div>
+      <div class="body"><b>${esc(maskName(r.name))}${r.role ? ' ' + esc(r.role) : ''}</b>
         <p>${esc(r.section || '직원')} · 보건증 ${r.certExpiry ? esc(r.certExpiry) : '만료일 미등록'}${tone === 'expired' || tone === 'soon' ? ' · <b class="certwarn">재발급 후 근무표 S열 갱신 필요</b>' : ''}</p></div>
       <div class="side">${badge || `<span class="certb ok">정상</span>`}</div>
     </li>`;

@@ -10,22 +10,37 @@
      대신 업로드할 때 추출한 직원별 만료일을 /secure/hr/certificates 로 자동 연동한다.
    · 원본 파일은 /secure/driveConfig Apps Script 로 비공개 Drive 에 보관(설정 시).
      구조화 값은 /secure/hr/schedules/{week} 에만 저장한다.
-   · 주차별 조회 · A4 가로 인쇄.
+   · 주차별 조회.
+   · v33 (2026-12-08 대표 지시) — '✏️ 근무표 수정' 버튼. 편집 모드에서 요일 셀을 직접 고치고
+     출근–퇴근 차이로 실근무 합계(일·주)를 즉시 다시 계산해 저장한다.
+     저장은 요일 값·합계·출근 인원만 덮어쓰고 보건증 만료일(/secure/hr/certificates)은 건드리지 않는다.
+     부릉·대행비·근무자N·장재희 같은 더미·정산 줄은 화면·집계·저장 어디에도 남기지 않는다.
+     인쇄·출력 버튼과 인쇄 호출은 2026-12-08 지시로 없앴다('근무표 출력 안 해도 됨').
+   · v36 — 직원 이름은 화면 표시 단계에서 가운데를 * 로 가린다(core/format.js maskName).
+     제외 판정은 마스킹 전 원본 이름으로 먼저 끝내고(hr/exclusions.js), 엑셀에서 읽은
+     원본 이름·저장 값도 그대로 둔다.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { confirmSheet } from '../ui/sheet.js';
-import { esc } from '../core/format.js';
+import { esc, maskName, maskNamesIn } from '../core/format.js';
 import { securePut } from '../core/secure.js';
 import { invalidate } from '../core/store.js';
 import { loadSchedules, weekRange, weekEndOf, todayKst, isWorking } from './hr-common.js';
 import { certificateRecords, certWatch, certificatePayload, certSummary } from '../hr/certificates.js';
+import {
+  formatShift, shiftSpan, dayHours, hoursLabel, normalizeShiftValue,
+  applyDayEdit, buildEditedRecord, diffRows, totalHours, EDIT_PRESETS
+} from '../hr/schedule-edit.js';
 
 const WD = ['월', '화', '수', '목', '금', '토', '일'];
 const ACCEPT = '.xls,.xlsx,.xlsm,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12';
 const MAX_MB = 8;
 
 export async function mount(host, ctx){
-  const S = { weeks: [], idx: -1, err: '', loading: true, source: '', busy: '' };
+  const S = {
+    weeks: [], idx: -1, err: '', loading: true, source: '', busy: '',
+    edit: false, draft: null, sel: null, dirty: false, savBusy: false
+  };
   host.innerHTML = '';
   if (!ctx.user){
     host.innerHTML = stateBox('denied', { sub: '로그인하면 근무표와 업로드가 열립니다.' });
@@ -39,6 +54,10 @@ export async function mount(host, ctx){
   fileInput.hidden = true;
   fileInput.setAttribute('aria-label', '근무표 엑셀 파일 선택');
   host.appendChild(fileInput);
+
+  const cur = () => S.weeks.length ? S.weeks[Math.max(0, Math.min(S.idx, S.weeks.length - 1))] : null;
+  const rowsNow = () => S.edit && Array.isArray(S.draft) ? S.draft : (cur() ? cur().rows : []);
+  const canEdit = w => !!w && w.source !== 'legacy';
 
   function draw(){
     if (S.loading){ host.innerHTML = '<div class="card"><p class="sub">근무표를 불러오는 중…</p></div>'; host.appendChild(fileInput); return; }
@@ -54,55 +73,104 @@ export async function mount(host, ctx){
         <p class="footnote" style="margin-top:8px">원본 양식 · 근무 인원 명단/직원/C.S.R/신입 섹션 · A=이름, D~Q=요일별 출근·퇴근, R=시간, S=보건증 만료일</p></div>`;
       host.appendChild(fileInput); wire(); return;
     }
-    const w = S.weeks[Math.max(0, Math.min(S.idx, S.weeks.length - 1))];
+    const w = cur();
+    const rows = rowsNow();
+    const editing = S.edit;
     const head = `<div class="wshd"><span>${esc(weekRange(w.week, w.weekEnd))}</span>
       <span class="wd">${WD.map((d, i) => {
         const isToday = w.week === mondayOf(todayKst()) && i === ((new Date(todayKst() + 'T12:00:00Z').getUTCDay() + 6) % 7);
         return `<span${isToday ? ' style="color:var(--dg-700);font-weight:800"' : ''}>${d}</span>`;
       }).join('')}</span><span class="hr">시간</span></div>`;
-    const rows = w.rows.map(r => `<div class="wsrow hrw">
-        <div class="nm">${esc(r.name)}<small>${esc(r.role || r.section || '')}${r.hours != null ? ' · ' + r.hours + 'h' : ''}</small></div>
-        <div class="days">${r.days.map((v, i) => dayCell(v, i)).join('')}</div>
-        <div class="hr">${r.hours == null ? '—' : esc(String(r.hours))}</div></div>`).join('');
-    const counts = `<div class="footnote" style="margin-top:8px">출근 인원 · ${w.counts.map((n, i) => `${WD[i]} ${esc(String(n == null ? '—' : n))}`).join(' · ')}명</div>`;
+    const body = rows.map((r, ri) => `<div class="wsrow hrw${editing ? ' ed' : ''}${S.sel && S.sel.r === ri ? ' sel' : ''}">
+        <div class="nm">${esc(maskName(r.name))}<small>${esc(r.role || r.section || '')}${r.hours != null ? ' · ' + hoursLabel(r.hours) + 'h' : ''}</small></div>
+        <div class="days">${r.days.map((v, i) => dayCell(v, i, ri, editing)).join('')}</div>
+        <div class="hr" data-hours="${ri}">${r.hours == null ? '—' : esc(hoursLabel(r.hours))}</div></div>`).join('');
+    const counts = `<div class="footnote" style="margin-top:8px">출근 인원 · ${countsNow(rows).map((n, i) => `${WD[i]} ${esc(String(n == null ? '—' : n))}`).join(' · ')}명</div>`;
+    const totals = `<div class="footnote" style="margin-top:6px" data-total>실근무 합계 · ${rows.length}명 · 주 ${esc(hoursLabel(totalHours(rows)))}h`
+      + (editing ? ` <span class="saved">· 수정 전 ${esc(hoursLabel(totalHours(w.rows)))}h</span>` : '') + '</div>';
     host.innerHTML = `<div class="card hrsch">
         <div class="hd">
-          <div><h3>주간 근무표</h3><p class="sub">${esc(weekRange(w.week, w.weekEnd))} · ${w.rows.length}명 · 저장된 주 ${S.weeks.length}개${w.source === 'legacy' ? ' · 기존 원본' : ''}</p></div>
+          <div><h3>주간 근무표</h3><p class="sub">${esc(weekRange(w.week, w.weekEnd))} · ${rows.length}명 · 저장된 주 ${S.weeks.length}개${w.source === 'legacy' ? ' · 기존 원본' : ''}</p></div>
           <div class="hdacts">${uploadBtn()}</div>
         </div>
         <div class="wknav">
-          <button class="navb" type="button" data-prev aria-label="이전 주"${S.idx <= 0 ? ' disabled' : ''}>◀</button>
-          ${S.weeks.length > 1 ? `<select data-week aria-label="주차 선택">${S.weeks.map((x, i) =>
+          <button class="navb" type="button" data-prev aria-label="이전 주"${S.idx <= 0 || editing ? ' disabled' : ''}>◀</button>
+          ${S.weeks.length > 1 ? `<select data-week aria-label="주차 선택"${editing ? ' disabled' : ''}>${S.weeks.map((x, i) =>
             `<option value="${i}"${i === S.idx ? ' selected' : ''}>${esc(weekRange(x.week, x.weekEnd))}</option>`).join('')}</select>`
             : `<span class="wklbl">${esc(weekRange(w.week, w.weekEnd))}</span>`}
-          <button class="navb" type="button" data-next aria-label="다음 주"${S.idx >= S.weeks.length - 1 ? ' disabled' : ''}>▶</button>
-          <button class="mini2" type="button" data-print>인쇄</button>
+          <button class="navb" type="button" data-next aria-label="다음 주"${S.idx >= S.weeks.length - 1 || editing ? ' disabled' : ''}>▶</button>
         </div>
-        <div class="ws hrws" style="margin-top:8px">${head}${rows}</div>
+        ${actionRow(w, editing)}
+        ${editing ? `<div class="wsedt${S.sel ? '' : ' hint'}" data-editor>${editorHtml(rows)}</div>` : ''}
+        <div class="ws hrws${editing ? ' editing' : ''}" style="margin-top:8px">${head}${body}</div>
         ${w.events.length ? `<div class="events">${w.events.map(e => `<span>${esc(e)}</span>`).join('')}</div>` : ''}
         ${counts}
-        ${w.uploadedAt ? `<p class="footnote" style="margin-top:6px">업로드 ${esc(String(w.uploadedAt).slice(0, 10))}${w.sourceFile ? ' · ' + esc(w.sourceFile) : ''}</p>` : ''}
+        ${totals}
+        ${w.uploadedAt ? `<p class="footnote" style="margin-top:6px">업로드 ${esc(String(w.uploadedAt).slice(0, 10))}${w.sourceFile ? ' · ' + esc(w.sourceFile) : ''}`
+          + `${w.editedAt ? ' · 수정 ' + esc(String(w.editedAt).slice(0, 10)) : ''}</p>` : ''}
       </div>
-      <div class="footnote">값은 엑셀 원본 표기 그대로입니다(출근·퇴근 시각은 10.5→10:30 으로만 바꿈). 화면에서 근무시간을 다시 계산하지 않습니다.</div>`;
+      <div class="footnote">값은 엑셀 원본 표기 그대로입니다(출근·퇴근 시각은 10.5→10:30 으로만 바꿈). ✏️ 근무표 수정에서 바꾼 값의 실근무 시간은 출근–퇴근 차이로 다시 계산합니다.</div>`;
     host.appendChild(fileInput);
     wire();
   }
 
+  function countsNow(rows){
+    return [0, 1, 2, 3, 4, 5, 6].map(i => rows.filter(r => isWorking((r.days || [])[i])).length);
+  }
+
   function uploadBtn(){
-    return `<button class="mini-btn" type="button" data-upload${S.busy ? ' disabled' : ''}>${S.busy ? esc(S.busy) : '+ 업로드'}</button>`;
+    return `<button class="mini-btn" type="button" data-upload${S.busy || S.edit ? ' disabled' : ''}>${S.busy ? esc(S.busy) : '+ 업로드'}</button>`;
   }
-  function dayCell(v, i){
-    if (!v) return `<span class="d offday" title="${WD[i]} 휴무">·</span>`;
-    if (v === 'O') return `<span class="d work" title="${WD[i]} 10:30–22:00">10:30<small>22:00</small></span>`;
-    if (v === 'R' || v === 'Y') return `<span class="d off" title="${WD[i]} 휴무">휴</span>`;
-    if (v === 'G') return `<span class="d no" title="${WD[i]} 근무 불가">불가</span>`;
-    const m = /^(\d{2}:\d{2})-(\d{2}:\d{2})$/.exec(v);
-    if (m) return `<span class="d work" title="${WD[i]} ${m[1]}–${m[2]}">${m[1]}<small>${m[2]}</small></span>`;
-    const one = /^(\d{2}:\d{2})-?$/.exec(v);
-    if (one) return `<span class="d no" title="${WD[i]} ${one[1]} — 퇴근 미기록">${one[1]}</span>`;
-    return `<span class="d">${esc(String(v).slice(0, 6))}</span>`;
+
+  /* 편집 툴바 — 눈에 띄는 '✏️ 근무표 수정' · 편집 중에는 저장/취소 */
+  function actionRow(w, editing){
+    if (S.edit){
+      return `<div class="schacts">
+        <button class="mini-btn primary" type="button" data-save${S.savBusy ? ' disabled' : ''}>${S.savBusy ? '저장 중…' : '저장'}</button>
+        <button class="mini-btn" type="button" data-cancel${S.savBusy ? ' disabled' : ''}>취소</button>
+        <span class="editmode" role="status">편집 중 · 요일 셀을 눌러 근무를 바꾸세요${S.dirty ? ' · 저장하지 않은 변경 있음' : ''}</span>
+      </div>`;
+    }
+    const off = !canEdit(w);
+    return `<div class="schacts">
+      <button class="mini-btn primary editbtn" type="button" data-edit${off ? ' disabled' : ''}
+        title="${off ? '기존 원본(weeklySchedules) 주차는 엑셀을 올린 뒤 수정할 수 있습니다' : '요일별 근무를 직접 고칩니다'}">✏️ 근무표 수정</button>
+      ${off ? '<span class="editmode">기존 원본 주차 — 엑셀을 올리면 수정할 수 있습니다</span>' : ''}
+    </div>`;
   }
-  function shortDate(d){ return String(d).slice(2).replace(/-/g, '.'); }  function mondayOf(dateStr){
+
+  /* 셀 편집기 — 선택한 요일의 근무를 빠른 선택 또는 출근·퇴근 시각으로 바꾼다 */
+  function editorHtml(rows){
+    if (!S.sel) return `<span class="wsedt-hint">요일 셀을 누르면 여기에서 근무를 바꿀 수 있습니다 · 출근–퇴근 차이로 시간이 바로 다시 계산됩니다</span>`;
+    const r = rows[S.sel.r];
+    if (!r) return `<span class="wsedt-hint">요일 셀을 눌러 주세요</span>`;
+    const v = String((r.days || [])[S.sel.d] == null ? '' : r.days[S.sel.d]);
+    const f = formatShift(v);
+    const span = shiftSpan(v);
+    const on = val => (v === val || (val === 'O' && span && span.minutes === 690 && v !== 'O') ? ' on' : '');
+    return `<div class="wsedt-h"><b>${esc(maskName(r.name))} · ${WD[S.sel.d]}요일</b>
+        <span>지금 ${esc(f.text)} · 이 날 실근무 ${esc(hoursLabel(dayHours(v)))}시간</span>
+        <button class="echip close" type="button" data-close-editor aria-label="편집기 닫기">닫기</button></div>
+      <div class="wsedt-o">
+        ${EDIT_PRESETS.map(p => `<button class="echip${on(p.value)}" type="button" data-set="${esc(p.value)}" title="${esc(p.hint)}">${esc(p.label)}</button>`).join('')}
+      </div>
+      <div class="wsedt-t">
+        <label>출근 <input type="time" data-in value="${esc(span ? span.in : '')}" aria-label="출근 시각"></label>
+        <label>퇴근 <input type="time" data-out value="${esc(span ? span.out : '')}" aria-label="퇴근 시각"></label>
+        <button class="mini2" type="button" data-apply>시각 적용</button>
+      </div>`;
+  }
+
+  function dayCell(v, i, ri, editing){
+    const f = formatShift(v);
+    const hrs = dayHours(v);
+    const title = `${WD[i]} ${f.text}${hrs ? ' · 실근무 ' + hoursLabel(hrs) + '시간' : ''}`;
+    const cls = `d ${f.cls}`.trim();
+    if (!editing) return `<span class="${cls}" title="${esc(title)}">${esc(f.main)}${f.sub ? `<small>${esc(f.sub)}</small>` : ''}</span>`;
+    return `<button class="${cls} ecell" type="button" data-cell="${ri}:${i}" aria-label="${esc(WD[i] + '요일 근무 수정 · ' + title)}">${esc(f.main)}${f.sub ? `<small>${esc(f.sub)}</small>` : ''}</button>`;
+  }
+
+  function mondayOf(dateStr){
     const d = new Date(dateStr + 'T12:00:00Z');
     const back = (d.getUTCDay() + 6) % 7;
     d.setUTCDate(d.getUTCDate() - back);
@@ -112,22 +180,134 @@ export async function mount(host, ctx){
   function wire(){
     host.querySelector('[data-upload]')?.addEventListener('click', () => fileInput.click());
     host.querySelector('[data-retry]')?.addEventListener('click', () => { load(); });
-    host.querySelector('[data-prev]')?.addEventListener('click', () => { S.idx = Math.max(0, S.idx - 1); draw(); });
-    host.querySelector('[data-next]')?.addEventListener('click', () => { S.idx = Math.min(S.weeks.length - 1, S.idx + 1); draw(); });
-    host.querySelector('[data-week]')?.addEventListener('change', e => { S.idx = Number(e.target.value) || 0; draw(); });
-    host.querySelector('[data-print]')?.addEventListener('click', doPrint);
-  }
-  function doPrint(){
-    document.body.classList.add('print-hr');
-    try { window.print(); } finally { setTimeout(() => document.body.classList.remove('print-hr'), 800); }
+    host.querySelector('[data-prev]')?.addEventListener('click', () => { S.idx = Math.max(0, S.idx - 1); S.sel = null; draw(); });
+    host.querySelector('[data-next]')?.addEventListener('click', () => { S.idx = Math.min(S.weeks.length - 1, S.idx + 1); S.sel = null; draw(); });
+    host.querySelector('[data-week]')?.addEventListener('change', e => { S.idx = Number(e.target.value) || 0; S.sel = null; draw(); });
+    host.querySelector('[data-edit]')?.addEventListener('click', enterEdit);
+    host.querySelector('[data-save]')?.addEventListener('click', saveEdit);
+    host.querySelector('[data-cancel]')?.addEventListener('click', cancelEdit);
+    host.querySelectorAll('[data-cell]').forEach(el => el.addEventListener('click', () => {
+      const [r, d] = String(el.dataset.cell || '').split(':').map(Number);
+      S.sel = { r, d };
+      draw();
+      const first = host.querySelector('.wsedt .echip:not(.close)');
+      if (first) setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) { /* */ } }, 20);
+    }));
+    host.querySelectorAll('[data-set]').forEach(el => el.addEventListener('click', () => applyEdit(el.dataset.set)));
+    host.querySelector('[data-apply]')?.addEventListener('click', applyTimes);
+    host.querySelector('[data-close-editor]')?.addEventListener('click', () => { S.sel = null; draw(); });
+    host.querySelectorAll('.wsedt-t input').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') applyTimes(); }));
   }
 
-  async function load(){
+  function enterEdit(){
+    const w = cur();
+    if (!w || !canEdit(w)){ ctx.toast('기존 원본 주차는 엑셀을 올린 뒤에 수정할 수 있습니다', 3200); return; }
+    S.edit = true; S.dirty = false; S.sel = null; S.savBusy = false;
+    S.draft = w.rows.map(r => Object.assign({}, r, { days: (r.days || []).slice(0, 7) }));
+    ctx.setDirty(() => S.edit && S.dirty);
+    draw();
+    ctx.toast('편집 모드 · 요일 셀을 눌러 근무를 바꾸고 저장을 눌러 주세요', 2600);
+  }
+
+  function applyEdit(value){
+    if (!S.edit || !S.sel) return;
+    const res = applyDayEdit(S.draft, S.sel.r, S.sel.d, String(value));
+    if (!res.changed){ S.sel = null; draw(); return; }
+    S.draft = res.rows; S.dirty = true; S.sel = null;
+    draw();
+  }
+
+  function applyTimes(){
+    if (!S.edit || !S.sel) return;
+    const inEl = host.querySelector('.wsedt-t [data-in]');
+    const outEl = host.querySelector('.wsedt-t [data-out]');
+    const a = inEl ? inEl.value : '';
+    const b = outEl ? outEl.value : '';
+    if (!a){ applyEdit(''); return; }                        /* 출근 시각이 비면 휴무 */
+    const value = normalizeShiftValue(a + '-' + (b || ''));
+    if (value == null || value === ''){ ctx.toast('시각을 읽지 못했습니다 · 10:30 처럼 넣어 주세요', 3000); return; }
+    applyEdit(value);
+  }
+
+  async function cancelEdit(){
+    if (!S.edit) return;
+    const back = () => {
+      S.edit = false; S.dirty = false; S.sel = null; S.draft = null;
+      ctx.setDirty(null); draw();
+    };
+    if (!S.dirty){ back(); return; }
+    confirmSheet({
+      title: '수정을 취소할까요?',
+      sub: '저장하지 않은 변경은 사라집니다.',
+      okLabel: '취소하고 나가기',
+      lists: [{ title: '바뀐 내용', text: '저장하지 않으면 근무표에 반영되지 않습니다' }],
+      onOk: () => { back(); }
+    });
+  }
+
+  async function saveEdit(){
+    if (!S.edit || S.savBusy) return;
+    const w = cur();
+    if (!w) return;
+    const diff = diffRows(w.rows, S.draft);
+    if (!diff.changed.length){
+      S.edit = false; S.dirty = false; S.sel = null; S.draft = null; ctx.setDirty(null); draw();
+      ctx.toast('바뀐 내용이 없습니다');
+      return;
+    }
+    const certsKept = S.draft.filter(r => r.certExpiry).length;
+    const lists = [
+      { title: weekRange(w.week, w.weekEnd) + ' · ' + S.draft.length + '명',
+        text: `바뀐 직원 ${diff.changed.length}명 · 셀 ${diff.cells}개` },
+      { title: '실근무 합계', text: `주 ${hoursLabel(diff.hoursFrom)}h → ${hoursLabel(diff.hoursTo)}h (출근–퇴근 차이로 계산)` },
+      { title: '보건증 만료일', text: `${certsKept}명 값 그대로 유지 · 인사 > 보건증 탭의 연동 값은 건드리지 않습니다` },
+      { title: '제외 항목', text: confirmExcluded() }
+    ];
+    if (diff.changed.some(c => c.added)) lists.push({ title: '직원', text: '새로 추가된 직원이 있습니다' });
+    confirmSheet({
+      title: '근무표 수정 저장',
+      sub: '저장하면 /secure/hr/schedules 에 바로 반영됩니다.',
+      okLabel: '저장',
+      lists,
+      onOk: async ({ errBox }) => {
+        S.savBusy = true; draw();
+        let prev = null;
+        try {
+          const { once } = await import('../core/store.js');
+          const all = await once('hrSchedules', 'secure/hr/schedules', 0);
+          if (all && typeof all === 'object' && all[w.week]) prev = all[w.week];
+        } catch (e) { /* 읽지 못하면 지금 값 기준으로 저장한다 */ }
+        const record = buildEditedRecord(prev, S.draft, {
+          week: w.week, weekEnd: w.weekEnd || weekEndOf(w.week),
+          at: new Date().toISOString(), by: ctx.user.email
+        });
+        try {
+          await securePut('hr/schedules/' + w.week, record);
+        } catch (e){
+          S.savBusy = false; draw();
+          errBox.textContent = String(e.message || e).slice(0, 120) || '저장하지 못했습니다';
+          throw new Error(errBox.textContent);
+        }
+        invalidate('hrSchedules');
+        S.savBusy = false; S.edit = false; S.dirty = false; S.sel = null; S.draft = null;
+        ctx.setDirty(null);
+        await load(w.week);
+        ctx.toast(`근무표를 저장했습니다 · 실근무 합계 ${hoursLabel(totalHours(record.rows))}h`, 3200);
+      }
+    });
+  }
+
+  function confirmExcluded(){
+    return '부릉(배달대행)·대행비·근무자N·장재희 같은 더미 줄은 명단·합계에서 빼 둡니다';
+  }
+
+  async function load(keepWeek){
     S.loading = true; S.err = ''; draw();
     try {
       const r = await loadSchedules();
       S.weeks = r.weeks; S.err = r.err && !r.weeks.length ? r.err : ''; S.source = r.source;
-      S.idx = S.weeks.length - 1;
+      const keep = keepWeek ? S.weeks.findIndex(x => x.week === keepWeek) : -1;
+      S.idx = keep >= 0 ? keep : S.weeks.length - 1;
     } catch (e){ S.err = e.message || String(e); S.weeks = []; }
     S.loading = false; draw();
   }
@@ -158,12 +338,16 @@ export async function mount(host, ctx){
     const allErrors = [...(parsed.errors || [])];
     const allWarns = [...(parsed.warnings || [])];
     for (const w of parsed.weeks){ allErrors.push(...w.errors); allWarns.push(...w.warnings); }
+    /* v36 — 미리보기·오류 문구에 섞인 직원 이름도 가운데를 가린다(원본 값·저장은 그대로). */
+    const staff = parsed.weeks.flatMap(w => (w.rows || []).map(r => r && r.name)).filter(Boolean);
+    const maskedErrors = allErrors.map(x => maskNamesIn(x, staff));
+    const maskedWarns = allWarns.map(x => maskNamesIn(x, staff));
     const rec = mod.recap(parsed);
     const existing = {};
     try {
       const { once } = await import('../core/store.js');
-      const cur = await once('hrSchedules', 'secure/hr/schedules', 0);
-      if (cur && typeof cur === 'object') Object.assign(existing, cur);
+      const cur0 = await once('hrSchedules', 'secure/hr/schedules', 0);
+      if (cur0 && typeof cur0 === 'object') Object.assign(existing, cur0);
     } catch (e) { /* 권한이 없으면 기존 값 확인 생략 */ }
     let drive = null;
     try {
@@ -199,15 +383,15 @@ export async function mount(host, ctx){
         + ` · 재발급 필요 ${rec.expired.length}명 · 만료 임박(30일 내) ${rec.soon.length}명`
         + (rec.expired.length || rec.soon.length ? ' — 반영 뒤 보건증 탭에서 강조 표시됩니다' : '')
     });
-    if (allErrors.length) lists.push({ title: '오류', count: allErrors.length, items: allErrors.slice(0, 8), tone: 'err' });
-    if (allWarns.length) lists.push({ title: '확인', count: allWarns.length, items: allWarns.slice(0, 8), tone: 'warn' });
+    if (allErrors.length) lists.push({ title: '오류', count: allErrors.length, items: maskedErrors.slice(0, 8), tone: 'err' });
+    if (allWarns.length) lists.push({ title: '확인', count: allWarns.length, items: maskedWarns.slice(0, 8), tone: 'warn' });
     lists.push({
       title: '원본 파일 보관',
       text: drive ? '비공개 Drive 에 원본을 함께 보관합니다(/secure/driveConfig 연결됨)'
         : '보관 위치가 설정되지 않아 이번에는 구조화 값만 저장합니다 · /secure/driveConfig 에 Apps Script 주소를 넣으면 원본도 보관합니다'
     });
     if (!parsed.weeks.length){
-      ctx.toast('반영할 주간 근무표가 없습니다 · ' + (allErrors[0] || '형식을 확인해 주세요'), 3600);
+      ctx.toast('반영할 주간 근무표가 없습니다 · ' + (maskedErrors[0] || '형식을 확인해 주세요'), 3600);
       return;
     }
     confirmSheet({
@@ -249,7 +433,8 @@ export async function mount(host, ctx){
   }
 
   /* v32 — 근무표의 직원별 보건증 만료일을 /secure/hr/certificates 로 자동 연동.
-     한 번의 PUT 으로 이름별 1건씩 저장한다(여러 주를 합쳐도 빈 값이 앞 주 값을 덮지 않는다). */
+     한 번의 PUT 으로 이름별 1건씩 저장한다(여러 주를 합쳐도 빈 값이 앞 주 값을 덮지 않는다).
+     v33 — 화면에서 직접 수정한 값은 이 연동을 부르지 않는다(보건증 값 보존). */
   async function syncCertificates(){
     try {
       const list = certWatch(certificateRecords(S.weeks), todayKst());
@@ -291,5 +476,5 @@ export async function mount(host, ctx){
   }
 
   await load();
-  return { destroy(){ document.body.classList.remove('print-hr'); } };
+  return { destroy(){ ctx.setDirty && ctx.setDirty(null); } };
 }

@@ -7,10 +7,11 @@
    · 합계는 실제 지급(지급완료) 기준 — 지급 예정은 따로 센다. 기본 올해, 연도 선택.
    · 급여·손익 원본과 이중 계산하지 않는다: 여기 합계는 상여 기록만 더한 값이다.
    · 저장: /secure/hr/bonus/{id} (비공개).
+   · v36 — 화면에 보이는 직원 이름은 가운데 * (maskName). 저장 값은 원본 이름 그대로.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { openSheet } from '../ui/sheet.js';
-import { esc } from '../core/format.js';
+import { esc, maskName } from '../core/format.js';
 import { securePut, secureDelete } from '../core/secure.js';
 import { once, invalidate } from '../core/store.js';
 import { loadSchedules, employeeNamesOf, todayKst } from './hr-common.js';
@@ -31,16 +32,16 @@ export async function mount(host, ctx){
       const paid = t.byEmployee[n] || 0;
       const plan = t.byEmployeePlanned[n] || 0;
       if (!paid && !plan) return '';
-      return `<div class="lvrow"><div class="nm">${esc(n)}</div>
+      return `<div class="lvrow"><div class="nm">${esc(maskName(n))}</div>
         <div class="cells"><span>지급 <b>${esc(won(paid))}</b></span>${plan ? `<span>예정 <b>${esc(won(plan))}</b></span>` : ''}</div></div>`;
     }).join('') : '';
     const typeLine = BONUS_TYPES.map(k => `<span class="bchip">${esc(k)} <b>${esc(won(t.byType[k] || 0))}</b></span>`).join('')
       + (t.byType[''] ? `<span class="bchip">미분류 <b>${esc(won(t.byType['']))}</b></span>` : '');
     const recs = S.list.filter(r => r.year === S.year);
     const recRows = recs.length ? `<ul class="rows" style="margin-top:8px">${recs.map(r =>
-      `<li class="row" data-edit="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(r.employee)} ${esc(r.type)} 상여 수정">
+      `<li class="row" data-edit="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(maskName(r.employee))} ${esc(r.type)} 상여 수정">
         <div class="who">${esc(r.type.slice(0, 1))}</div>
-        <div class="body"><b>${esc(r.employee)} · ${esc(r.type || '미분류')} ${esc(won(r.amount))}</b>
+        <div class="body"><b>${esc(maskName(r.employee))} · ${esc(r.type || '미분류')} ${esc(won(r.amount))}</b>
           <p>${esc(r.date || '')} · ${esc(r.method || '수단 미기록')} · ${esc(r.status || '상태 미기록')}${r.event ? ' · ' + esc(r.event) : ''}${r.memo ? ' · ' + esc(r.memo) : ''}</p></div>
         <div class="side"><span class="pill ${r.status === '지급예정' ? 'doing' : r.status === '지급완료' ? 'done' : 'wait'}">${esc(r.status || '미분류')}</span></div>
       </li>`).join('')}</ul>` : '<p class="footnote" style="margin-top:8px">이 해에 등록된 상여가 없습니다.</p>';
@@ -76,8 +77,9 @@ export async function mount(host, ctx){
 
   function employeeField(value){
     if (S.employees.length){
+      /* v36 — 표시 이름만 가린다. select 의 value(저장 키)는 원본 이름 그대로다. */
       return { name: 'employee', label: '직원', type: 'select', required: true, value: value || S.employees[0].name,
-        options: S.employees.map(e => ({ value: e.name, label: e.role ? `${e.name} (${e.role})` : e.name })) };
+        options: S.employees.map(e => ({ value: e.name, label: `${maskName(e.name)}${e.role ? ` (${e.role})` : ''}` })) };
     }
     return { name: 'employee', label: '직원', type: 'text', required: true, value: value || '', placeholder: '이름' };
   }
