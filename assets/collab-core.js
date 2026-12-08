@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────
-   ISSUE #6 · 피티 ↔ 클럽하우스·닷·궁디 1:1 직접 협업 / 능동형 배정 /
+   ISSUE #6 · 피티 ↔ 톡톡(구 클럽하우스)·닷·궁디 1:1 직접 협업 / 능동형 배정 /
    8인 공통 5분 무응답 자동 대체 / 닷 하루 1주제 — 순수 로직
 
    이 파일은 **의존성이 없다**(브라우저·Node 양쪽에서 그대로 import).
@@ -102,14 +102,14 @@ export function canTransition(from, to) {
    이 표는 '전달'과 '접수'를 구분하기 위한 것이다. autoWake 가 verified 가 아니면
    접수는 **실제 접수 이벤트가 올 때만** 인정한다. */
 export const CHANNEL = {
-  포포: { channel: '클럽하우스 회의실 · GitHub 이슈', autoWake: 'indirect', note: '접수 봇 댓글 흔적은 있으나 실행 주체는 미확인' },
-  슈슈: { channel: '클럽하우스 회의실', autoWake: 'indirect', note: '5분 감지는 슈디 쪽만 확인됨' },
-  슈디: { channel: '클럽하우스 회의실 · GitHub 이슈 · 5분 감시', autoWake: 'verified', note: '5분 주기 감시(예은님 비서실 확인)로 신규 지시를 읽는다' },
+  포포: { channel: '톡톡 회의실 · GitHub 이슈', autoWake: 'indirect', note: '접수 봇 댓글 흔적은 있으나 실행 주체는 미확인' },
+  슈슈: { channel: '톡톡 회의실', autoWake: 'indirect', note: '5분 감지는 슈디 쪽만 확인됨' },
+  슈디: { channel: '톡톡 회의실 · GitHub 이슈 · 5분 감시', autoWake: 'verified', note: '5분 주기 감시(예은님 비서실 확인)로 신규 지시를 읽는다' },
   피티: { channel: 'ChatGPT 채팅(대표가 열 때) · GitHub 커넥터', autoWake: 'impossible', note: 'ChatGPT는 스케줄 실행이 없다 — 대표가 채팅을 열 때만 동작' },
-  페페: { channel: '클럽하우스 회의실', autoWake: 'indirect', note: '' },
-  코코볼: { channel: '클럽하우스 회의실', autoWake: 'indirect', note: '' },
-  닷: { channel: '클럽하우스 회의실 @닷', autoWake: 'unverified', note: '자동 감지·실행·회신 미실증(Issue #5 dispatch.auto=false)' },
-  궁디: { channel: '클럽하우스 회의실 @궁디', autoWake: 'unverified', note: 'v20 클럽하우스 멘션·수신 확인 정식 연동(ackLinked:true) · 자동 실행은 미실증' }
+  페페: { channel: '톡톡 회의실', autoWake: 'indirect', note: '' },
+  코코볼: { channel: '톡톡 회의실', autoWake: 'indirect', note: '' },
+  닷: { channel: '톡톡 회의실 @닷', autoWake: 'unverified', note: '자동 감지·실행·회신 미실증(Issue #5 dispatch.auto=false)' },
+  궁디: { channel: '톡톡 회의실 @궁디', autoWake: 'unverified', note: 'v20 클럽하우스 멘션·수신 확인 정식 연동(ackLinked:true) · 자동 실행은 미실증' }
 };
 
 export function isAutoWake(name) {

@@ -1,5 +1,6 @@
 /* ─────────────────────────────────────────────────────────────
-   data/sources.js — 6개 영역 × 25개 하위 탭의 정의와 데이터 출처.
+   data/sources.js — 4개 영역 × 17개 하위 탭의 정의와 데이터 출처.
+   (v32 · 2026-12-08 대표 지시: 자산·신규사업 영역 제거, 개인 > 가족 탭 제거)
    ─────────────────────────────────────────────────────────────
    kind:
      linked  — 지금 실제로 읽는 원본이 있다(RTDB /secure · Apps Script)
@@ -59,25 +60,17 @@ export const AREAS = [
     ]
   },
   {
-    id: 'asset', name: '자산', icon: 'asset', tone: 'asset',
-    summary: '계좌 · 카드 · 세금',
-    owners: ['코코볼'],
-    keywords: ['계좌', '카드', '세금', '투자', '자산', '정산', '가계부', '대출', '보험'],
-    tabs: [
-      { id: 'account', name: '계좌', kind: 'none', src: 'sheets', need: '자산 시트 · 탭 "계좌" (은행 · 잔액 · 기준일)' },
-      { id: 'card', name: '카드', kind: 'none', src: 'sheets', need: '자산 시트 · 탭 "카드" (카드 · 결제일 · 사용액)' },
-      { id: 'tax', name: '세금', kind: 'none', src: 'sheets', need: '세금 시트 (항목 · 기한 · 금액 · 납부여부)' },
-      { id: 'invest', name: '투자', kind: 'none', src: 'sheets', need: '투자 시트 (종목 · 금액 · 수익률)' }
-    ]
-  },
-  {
     id: 'life', name: '개인', icon: 'life', tone: 'life',
-    summary: '가족 · 건강 · 여행',
+    summary: '자동이체 · 건강 · 여행',
+    /* '가족' 탭은 2026-12-08 대표 지시로 제거하고 그 자리에 '자동이체'(고정 지출 관리)를 넣었다.
+       가족 구성원 원본(/secure/personal/family)은 건강·일정·여행 기록의 연결 대상이라 지우지 않고
+       내부(LIFE_FAMILY_SOURCE)에 남긴다.
+       주제어 '가족'은 탭 이름이 아니라 업무 매칭용 낱말이라 유지한다(가족 여행·가족 일정 업무). */
     owners: ['코코볼'],
-    keywords: ['여행', '가족', '건강', '일정', '오사카', '만다라트', '로드맵', '비발디', '생활', '복약', '약국', '병원'],
+    keywords: ['자동이체', '출금', '고정지출', '구독', '여행', '가족', '건강', '일정', '오사카', '만다라트', '로드맵', '비발디', '생활', '복약', '약국', '병원'],
     tabs: [
-      { id: 'family', name: '가족', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
-        need: '가족 구성원(/secure/personal/family)' },
+      { id: 'autopay', name: '자동이체', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
+        need: '항목명·출금일·금액·계좌(/secure/personal/autopay)' },
       { id: 'health', name: '건강', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
         need: '가족별 진료·검사·복용약·건강기록(/secure/personal/health)' },
       { id: 'travel', name: '여행', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
@@ -86,18 +79,6 @@ export const AREAS = [
         need: '가족 일정(/secure/personal/schedule)' },
       { id: 'mandalart', name: '2027 만다라트', kind: 'linked', src: 'rtdb', provider: 'mandalart', module: 'mandalart',
         need: '2027 만다라트 64칸(/secure/personal/mandalart2027 + 이 기기 저장)' }
-    ]
-  },
-  {
-    id: 'biz', name: '신규사업', icon: 'biz', tone: 'biz',
-    summary: '아이디어 · 조사 · 검증',
-    owners: ['닷', '포포'],
-    keywords: ['사업', '시장', '조사', '아이디어', '검증', '실험', '신규', '수익', '상권', '자격', '부업'],
-    tabs: [
-      { id: 'idea', name: '아이디어', kind: 'none', src: 'sheets', need: '신규사업 시트 · 탭 "아이디어" (후보 · 근거 · 담당)' },
-      { id: 'market', name: '시장조사', kind: 'none', src: 'sheets', need: '신규사업 시트 · 탭 "시장조사" (시장 · 규모 · 출처)' },
-      { id: 'test', name: '검증', kind: 'none', src: 'sheets', need: '신규사업 시트 · 탭 "검증" (가설 · 결과 · 판정)' },
-      { id: 'experiment', name: '실험', kind: 'none', src: 'sheets', need: '신규사업 시트 · 탭 "실험" (기간 · 비용 · 결과)' }
     ]
   }
 ];
@@ -122,14 +103,47 @@ export const HR_SKILL_EDU_SOURCES = [
     note: '화면 탭 제외 · 원본 기록 유지' }
 ];
 
-export const TAB_TOTAL = AREAS.reduce((n, a) => n + a.tabs.length, 0);   /* 25 */
+/* 가족 구성원 원본 — 화면 탭은 없앴지만 건강·일정·여행이 가족 ID로 연결되므로 정의는 내부에 유지한다.
+   (탭 목록 AREAS 에는 넣지 않는다 → 화면·라우팅·관련 업무에 노출되지 않는다) */
+export const LIFE_FAMILY_SOURCE = {
+  id: 'family', name: '가족 구성원', src: 'rtdb', path: 'secure/personal/family',
+  need: '가족 구성원(/secure/personal/family) — 건강·일정·여행 기록의 연결 대상',
+  note: '화면 탭에서는 제외 · 원본 기록 유지'
+};
+
+/* 자산·신규사업 영역은 2026-12-08 대표 지시로 화면에서 제거했다(홈 카드·네비게이션·라우팅·하위 탭).
+   어떤 시트·탭이 필요한지(원본 계약)는 지우지 않고 여기에 내부 기록으로 남긴다.
+   AREAS 에는 넣지 않는다 → 화면·라우팅·관련 업무에 노출되지 않는다. */
+export const RETIRED_AREA_SOURCES = [
+  {
+    id: 'asset', name: '자산', note: '2026-12-08 화면 제거 · 원본 기록 정의 유지',
+    tabs: [
+      { id: 'account', name: '계좌', src: 'sheets', need: '자산 시트 · 탭 "계좌" (은행 · 잔액 · 기준일)' },
+      { id: 'card', name: '카드', src: 'sheets', need: '자산 시트 · 탭 "카드" (카드 · 결제일 · 사용액)' },
+      { id: 'tax', name: '세금', src: 'sheets', need: '세금 시트 (항목 · 기한 · 금액 · 납부여부)' },
+      { id: 'invest', name: '투자', src: 'sheets', need: '투자 시트 (종목 · 금액 · 수익률)' }
+    ]
+  },
+  {
+    id: 'biz', name: '신규사업', note: '2026-12-08 화면 제거 · 원본 기록 정의 유지',
+    tabs: [
+      { id: 'idea', name: '아이디어', src: 'sheets', need: '신규사업 시트 · 탭 "아이디어" (후보 · 근거 · 담당)' },
+      { id: 'market', name: '시장조사', src: 'sheets', need: '신규사업 시트 · 탭 "시장조사" (시장 · 규모 · 출처)' },
+      { id: 'test', name: '검증', src: 'sheets', need: '신규사업 시트 · 탭 "검증" (가설 · 결과 · 판정)' },
+      { id: 'experiment', name: '실험', src: 'sheets', need: '신규사업 시트 · 탭 "실험" (기간 · 비용 · 결과)' }
+    ]
+  }
+];
+
+export const TAB_TOTAL = AREAS.reduce((n, a) => n + a.tabs.length, 0);   /* 17 */
 
 export function areaOf(id){ return AREAS.find(a => a.id === id) || null; }
 export function tabOf(areaId, tabId){
   const a = areaOf(areaId);
   return a ? a.tabs.find(t => t.id === tabId) || null : null;
 }
-/* 구 라우트(#/a/store/cost · #/a/people/skill 등)는 null → 화면이 기본 탭으로 폴백한다. */
+/* 구 라우트(#/a/store/cost · #/a/people/skill · #/a/life/family 등)는 null → 화면이 기본 탭으로 폴백한다.
+   제거된 영역(#/a/asset · #/a/biz)은 areaOf 가 null → boot 가 홈(#/)으로 되돌린다. */
 export function areaStatus(a){
   const kinds = a.tabs.map(t => t.kind);
   if (kinds.every(k => k === 'linked')) return 'linked';

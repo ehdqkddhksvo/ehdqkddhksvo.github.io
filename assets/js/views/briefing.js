@@ -1,168 +1,111 @@
 /* ─────────────────────────────────────────────────────────────
-   views/briefing.js — 첫 화면: 오늘 브리핑 3블록 + 6개 영역 카드
-   · 중요 일정  : /secure/weeklySchedules 의 이번 주 행사(근무표에 적힌 것만)
-   · 확인 필요  : /office/tasks 에서 근거(오류·승인·미지정·정체)가 있는 것만
-   · 결과만    : 완료 업무의 결과 한 줄
-   실제 값이 없으면 빈 상태와 기준을 같이 보여준다.
+   views/briefing.js — 홈: 통합 관리센터 4개 정사각형 카드 + 오늘 브리핑 3줄 아코디언
+   ─────────────────────────────────────────────────────────────
+   v32(2026-12-08) 대표 지시
+   · 최상단은 매장관리·인사관리·콘텐츠관리·개인관리 4개만 — PC 1행 4열 / 모바일 2행 2열(정사각형).
+     설명·하위 탭 수·상태 문구는 두지 않는다. 톡톡은 상단 헤더 버튼으로 연다.
+   · 오늘 브리핑은 카드 아래에 중요 일정·확인 필요·완료 업무 3줄. 줄을 누르면 펼쳐지고 다시 누르면 접힌다.
+     지난 일정과 같은 결과의 중복 항목은 빼고, 화면에는 건수만 크게 보여 준다.
+   · 값은 /secure/weeklySchedules · /office/tasks 원본 그대로. 없으면 만들지 않는다.
    ───────────────────────────────────────────────────────────── */
 import { watch, getCached } from '../core/store.js';
-import { TASK_WINDOW, taskList, buildBriefing, areaTasks, latestSchedule, weekLabel } from '../data/office.js';
-import { AREAS, TAB_TOTAL, areaStatus, KIND_LABEL } from '../data/sources.js';
+import { TASK_WINDOW, taskList, buildBriefing, areaTasks, latestSchedule, weekLabel, tidyBriefing, scheduleIsPast } from '../data/office.js';
+import { AREAS } from '../data/sources.js';
 import { esc, hhmm, short } from '../core/format.js';
 
 const ICON = {
   store: '<path d="M4 9h16l-1.5 11h-13z"/><path d="M8 9V7a4 4 0 0 1 8 0v2"/>',
   people: '<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M16 5.5a3 3 0 0 1 0 5.8"/><path d="M17.5 20a5.6 5.6 0 0 0-2-4.3"/>',
   content: '<path d="M5 4h9l5 5v11H5z"/><path d="M14 4v5h5"/><path d="M8 13h8M8 16.5h5"/>',
-  asset: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18"/><circle cx="17" cy="15" r="1.3"/>',
-  life: '<path d="M12 20s-7-4.3-7-9.2A4 4 0 0 1 12 8a4 4 0 0 1 7 2.8C19 15.7 12 20 12 20z"/>',
-  biz: '<path d="M4 19V9l5-4 5 4v10"/><path d="M14 19V12l6-3v10"/><path d="M3 20h18"/>'
+  life: '<path d="M12 20s-7-4.3-7-9.2A4 4 0 0 1 12 8a4 4 0 0 1 7 2.8C19 15.7 12 20 12 20z"/>'
 };
+const CARD_NAME = { store: '매장관리', people: '인사관리', content: '콘텐츠관리', life: '개인관리' };
+const ROWS = [
+  { id: 'important', label: '중요 일정' },
+  { id: 'confirm', label: '확인 필요' },
+  { id: 'results', label: '완료 업무' }
+];
 
 export async function mount(el, ctx){
-  const ui = { tasks: [], schedule: null, taskErr: '', schedErr: '', loading: !!ctx.user, logged: !!ctx.user };
+  const ui = { tasks: [], schedule: null, open: '', logged: !!ctx.user };
   const draw = () => { el.innerHTML = html(ui, ctx); wire(el, ui, ctx); };
   draw();
   if (ctx.user){
     watch('tasks', 'office/tasks', { orderBy: 'at', limit: TASK_WINDOW.briefing },
-      v => { ui.tasks = taskList(v); ui.loading = false; draw(); },
+      v => { ui.tasks = taskList(v); draw(); },
       e => {
         const cached = getCached('tasks');
-        if (cached) { ui.tasks = taskList(cached); ui.offline = true; }
-        ui.taskErr = e.message || String(e); ui.loading = false; draw();
+        if (cached) ui.tasks = taskList(cached);
+        draw();
       });
     watch('schedule', 'secure/weeklySchedules', {},
       v => { ui.schedule = latestSchedule(v); draw(); },
       e => {
         const cached = getCached('schedule');
-        if (cached) { ui.schedule = latestSchedule(cached); ui.offline = true; }
-        ui.schedErr = e.message || String(e); draw();
+        if (cached) ui.schedule = latestSchedule(cached);
+        draw();
       });
   }
   return { destroy(){} };
 }
 
 function html(ui, ctx){
-  const b = buildBriefing(ui.tasks, ui.schedule);
+  const b = tidyBriefing(buildBriefing(ui.tasks, ui.schedule));
+  const important = scheduleIsPast(ui.schedule) ? [] : b.important;
+  const counts = { important: important.length, confirm: b.confirm.length, results: b.results.length };
   return `
-    <section class="section"><h2>오늘 브리핑</h2>
-      <p>${ctx.user ? `${esc(hhmm(Date.now()))} 기준 · 실제 데이터` : '로그인하면 실제 업무가 보입니다'}</p></section>
+    <div class="hq4" data-cards>${AREAS.map(a => card(a)).join('')}</div>
     ${ctx.user ? '' : signin(ctx)}
-    <div class="brief" data-brief>
-      ${blockImportant(ui, b, ctx)}
-      ${blockConfirm(ui, b, ctx)}
-      ${blockResults(ui, b, ctx)}
-    </div>
-    <section class="section"><h2>메인 영역</h2><p>하위 탭 ${TAB_TOTAL}개</p>
-      <span class="right">${ui.tasks.length ? '업무 ' + ui.tasks.length + '건 기준' : ''}</span></section>
-    <div class="grid6" data-cards>${AREAS.map(a => card(a, ui, ctx)).join('')}
-      <a class="acard chat-card" href="#/chat"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8"/></svg></span><span class="nm">클럽하우스</span><span class="tabs">회의실 지시창</span><span class="val">대표님 + 비서 8명 · 실시간 대화</span></a></div>
-    <p class="footnote" style="margin-top:12px">수치·일정은 원본(시트·RTDB)에 있는 값만 표시합니다. 연결되지 않은 영역은 숫자 대신 ‘미연동’으로 표시하고 필요한 연동을 함께 적습니다.</p>
-  `;
+    <section class="bri" aria-label="오늘 브리핑">
+      <p class="bri-cap"><span>오늘 브리핑</span><span class="bri-time">${ctx.user ? esc(hhmm(Date.now())) + ' 기준' : '로그인 필요'}</span></p>
+      ${ROWS.map(r => row(r, counts, ui, ctx, b, important)).join('')}
+    </section>`;
 }
 
 function signin(ctx){
-  return `<div class="signin" data-signin>
-    <h2>대표님 로그인</h2>
-    <p>업무·매출·원고는 허용된 구글 계정으로만 열립니다. 로그인 전에는 화면 구조만 볼 수 있어요.</p>
-    <div class="btnrow">
-      <button class="btn primary" type="button" data-login>Google 로그인</button>
-    </div>
+  return `<div class="signin compact">
+    <p>업무·매출·원고는 허용된 구글 계정으로만 열립니다.</p>
+    <button class="btn primary" type="button" data-login>Google 로그인</button>
   </div>`;
 }
 
-function blockImportant(ui, b, ctx){
-  let body;
-  if (!ctx.user){
-    body = `<p class="bempty"><b>로그인하면 이번 주 일정이 보입니다.</b><br>일정 원본(캘린더·시트)은 아직 연결되지 않아 근무표에 적힌 행사만 표시합니다.</p>`;
-  } else if (b.important.length){
-    body = `<ul class="blist">${b.important.map(x => `
-      <li><button class="bitem" type="button" data-go="people/schedule">
-        <span class="t"><b>${esc(x.title)}</b><span class="why" style="color:var(--muted)">근무표 ${esc(x.meta)}</span></span>
-        <span class="m">일정</span></button></li>`).join('')}</ul>`;
-  } else if (ui.schedErr && !b.important.length){
-    body = `<p class="bempty"><b>근무표를 불러오지 못했습니다.</b><br>${esc(ui.schedErr)}</p>`;
-  } else {
-    body = `<p class="bempty"><b>등록된 일정이 없습니다.</b><br>일정 원본(구글 캘린더·시트)은 아직 연결되지 않았습니다. 근무표에 행사를 적으면 여기에 표시됩니다.</p>`;
-  }
-  return `<div class="bcard important" data-block="important"><h3><span class="dot"></span>중요 일정</h3>
-    <p class="sub">${b.scheduleLinked ? '근무표 ' + esc(weekLabel(b.basis.scheduleWeek)) : '일정 원본 미연동'}</p>${body}</div>`;
-}
-
-function blockConfirm(ui, b, ctx){
-  let body;
-  if (!ctx.user){
-    body = `<p class="bempty">로그인하면 확인이 필요한 업무를 모아 보여줍니다.</p>`;
-  } else if (ui.taskErr && !ui.tasks.length){
-    body = ui.offline || (typeof navigator !== 'undefined' && navigator.onLine === false)
-      ? `<p class="bempty"><b>오프라인입니다.</b><br>저장된 값이 없어 업무를 표시하지 못합니다 · 마지막 갱신 없음</p>`
-      : `<p class="bempty"><b>업무를 불러오지 못했습니다.</b><br>${esc(ui.taskErr)}</p>`;
-  } else if (b.confirm.length){
-    const show = b.confirm.slice(0, 3);
-    const rest = b.confirm.length - show.length;
-    body = `<ul class="blist">${show.map(x => `
-      <li><button class="bitem" type="button" data-go="${esc(x.area || 'content')}">
-        <span class="t"><b>${esc(short(x.title, 42))}</b><span class="why">${esc(x.why)}${x.owner ? ' · ' + esc(x.owner) : ''}</span></span>
-        <span class="m">${esc(x.owner || '')}</span></button></li>`).join('')}</ul>
-      ${rest > 0 ? `<button class="btn sm ghost more" type="button" data-more="confirm">외 ${rest}건 더 보기</button>` : ''}`;
-  } else {
-    body = `<p class="bempty"><b>확인이 필요한 업무가 없습니다.</b><br>기준 · 최근 업무 ${b.basis.tasks}건</p>`;
-  }
-  /* 저장된 값이 없을 때는 아래 오류 상자가 이미 말한다 — '저장된 값으로 표시합니다'를 겹쳐 쓰지 않는다 */
-  const stale = ui.taskErr && ui.tasks.length ? `<p class="bempty"><b>최신 값을 불러오지 못했습니다.</b><br>${esc(ui.taskErr)} · 저장된 값으로 표시합니다</p>` : '';
-  return `<div class="bcard confirm" data-block="confirm"><h3><span class="dot"></span>확인 필요</h3>
-    <p class="sub">${b.confirm.length ? b.confirm.length + '건 · 대표 확인이 필요한 것만' : '오류·승인·미지정·정체 기준'}</p>${stale}${body}</div>`;
-}
-
-function blockResults(ui, b, ctx){
-  let body;
-  if (!ctx.user){
-    body = `<p class="bempty">로그인하면 완료된 업무 결과를 한 줄로 모아 보여줍니다.</p>`;
-  } else if (b.results.length){
-    body = `<ul class="blist">${b.results.slice(0, 3).map(x => `
-      <li><button class="bitem" type="button" data-go="${esc(guessTarget(x.title))}">
-        <span class="t"><b>${esc(short(x.title, 40))}</b><span class="res">${esc(short(x.text, 70))}</span></span>
-        <span class="m">${esc(x.owner || '')}</span></button></li>`).join('')}</ul>`;
-  } else {
-    body = `<p class="bempty"><b>표시할 결과가 없습니다.</b><br>기준 · 최근 업무 ${b.basis.tasks}건 중 결과가 기록된 완료 업무</p>`;
-  }
-  return `<div class="bcard result" data-block="result"><h3><span class="dot"></span>결과만</h3>
-    <p class="sub">완료된 업무의 결과 한 줄</p>${body}</div>`;
-}
-
-function guessTarget(title){
-  const t = String(title || '');
-  if (/블로그|원고|키워드|쇼츠|숏폼|릴스|영상|발행/.test(t)) return 'content';
-  if (/매출|리뷰|배민|요기요|도미노|정산|재고|메뉴/.test(t)) return 'store';
-  if (/근무|급여|연차|보건증|교육|직원/.test(t)) return 'people';
-  if (/여행|가족|건강|오사카|일정/.test(t)) return 'life';
-  if (/사업|시장|조사|검증|아이디어/.test(t)) return 'biz';
-  return 'content';
-}
-
-function card(a, ui, ctx){
-  const st = areaStatus(a);
-  const at = ctx.user ? areaTasks(a, ui.tasks) : { active: [], done: [] };
-  const work = at.active.length + at.done.length;
-  let val = '';
-  if (a.id === 'people' && ui.schedule){
-    val = `근무표 <span class="n">${esc(weekLabel(ui.schedule.week))}</span> · ${ui.schedule.rows.length}명`;
-  } else if (a.id === 'store'){
-    const linked = a.tabs.filter(t => t.kind === 'linked').length;
-    val = linked ? `리뷰 연동 · 나머지 ${a.tabs.length - linked}개 미연동` : 'POS·정산 시트 미연동';
-  } else if (a.id === 'content'){
-    val = '원고·숏폼 연동 · 수익 미연동';
-  } else {
-    val = '원본 시트 미연동';
-  }
-  const wl = ctx.user && work ? ` · 업무 <span class="n">${work}</span>건` : '';
-  return `<button class="acard${ctx.user ? '' : ' locked'}" type="button" data-area="${a.id}" data-area-card="${a.id}">
-    <span class="st ${st}"><i></i>${KIND_LABEL[st]}</span>
-    <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[a.id] || ''}</svg></span>
-    <span class="nm">${esc(a.name)}</span>
-    <span class="tabs">${a.tabs.length}개 탭 · ${esc(a.summary)}</span>
-    <span class="val">${val}${wl}</span>
+/* 정사각형 카드 — 아이콘·제목만 가운데 정렬. 상태 배지·설명·탭 수 없음. */
+function card(a){
+  return `<button class="hqcard ${a.id}" type="button" data-area="${a.id}" data-area-card="${a.id}">
+    <span class="hqi" aria-hidden="true"><svg viewBox="0 0 24 24">${ICON[a.id] || ''}</svg></span>
+    <span class="hqn">${CARD_NAME[a.id] || esc(a.name)}</span>
   </button>`;
+}
+
+/* 한 줄 = 건수만. 누르면 그 줄의 상세가 펼쳐진다. */
+function row(r, counts, ui, ctx, b, important){
+  const open = ui.open === r.id;
+  const n = counts[r.id];
+  let body;
+  if (!ctx.user){
+    body = '<p class="brnone">로그인하면 표시됩니다</p>';
+  } else if (r.id === 'important'){
+    body = important.length
+      ? `<ul class="brlist">${important.map(x => `<li><b>${esc(short(x.title, 34))}</b><span>${esc(x.meta || '')}</span></li>`).join('')}</ul>`
+      : '<p class="brnone">이번 주 일정 없음</p>';
+  } else if (r.id === 'confirm'){
+    body = b.confirm.length
+      ? `<ul class="brlist tap">${b.confirm.map(x => `<li><button type="button" data-go="${esc(x.area || 'content')}">
+          <b>${esc(short(x.title, 34))}</b><span>${esc(x.why)}${x.owner ? ' · ' + esc(x.owner) : ''}</span></button></li>`).join('')}</ul>`
+      : '<p class="brnone">확인할 업무 없음</p>';
+  } else {
+    body = b.results.length
+      ? `<ul class="brlist">${b.results.map(x => `<li><b>${esc(short(x.title, 30))}</b><span>${esc(short(x.text, 44))}</span></li>`).join('')}</ul>`
+      : '<p class="brnone">완료 업무 없음</p>';
+  }
+  return `<div class="brrow${open ? ' open' : ''}" data-brow="${r.id}">
+    <button class="brhead" type="button" data-brtoggle="${r.id}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="brb-${r.id}">
+      <span class="brl">${r.label}</span>
+      <span class="brn" data-br-count="${r.id}">${n}</span>
+      <span class="brc" aria-hidden="true">▾</span>
+    </button>
+    <div class="brbody" id="brb-${r.id}"${open ? '' : ' hidden'}>${body}</div>
+  </div>`;
 }
 
 function wire(el, ui, ctx){
@@ -173,17 +116,25 @@ function wire(el, ui, ctx){
     if (!ctx.user){ ctx.toast('로그인하면 영역이 열립니다'); document.getElementById('authBtn')?.click(); return; }
     ctx.navigate({ name: 'area', area: b.dataset.area });
   }));
+  /* 아코디언 — 한 번에 한 줄만 펼친다(다시 누르면 접힘) */
+  el.querySelectorAll('[data-brtoggle]').forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.brtoggle;
+    ui.open = ui.open === id ? '' : id;
+    el.querySelectorAll('[data-brow]').forEach(box => {
+      const on = box.dataset.brow === ui.open;
+      box.classList.toggle('open', on);
+      const head = box.querySelector('[data-brtoggle]');
+      head?.setAttribute('aria-expanded', on ? 'true' : 'false');
+      const body = box.querySelector('.brbody');
+      if (body) body.hidden = !on;
+    });
+  }));
   el.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
-    const [area, tab] = String(b.dataset.go).split('/');
     if (!ctx.user){ ctx.toast('로그인하면 영역이 열립니다'); return; }
-    ctx.navigate({ name: 'area', area, tab });
+    ctx.navigate({ name: 'area', area: String(b.dataset.go).split('/')[0] });
   }));
-  el.querySelectorAll('[data-more="confirm"]').forEach(b => b.addEventListener('click', () => {
-    el.querySelector('[data-block="confirm"] .blist').innerHTML = buildBriefing(ui.tasks, ui.schedule).confirm.map(x =>
-      `<li><button class="bitem" type="button" data-go="${esc(x.area || 'content')}">
-        <span class="t"><b>${esc(short(x.title, 42))}</b><span class="why">${esc(x.why)}${x.owner ? ' · ' + esc(x.owner) : ''}</span></span>
-        <span class="m">${esc(x.owner || '')}</span></button></li>`).join('');
-    b.remove();
-    wire(el, ui, ctx);
-  }));
+  /* 다른 상태로 다시 그려도 열려 있던 줄은 유지한다 */
+  el.querySelectorAll('[data-brow]').forEach(box => {
+    if (box.dataset.brow === ui.open) box.classList.add('open');
+  });
 }

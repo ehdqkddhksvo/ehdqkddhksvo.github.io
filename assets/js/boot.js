@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────
-   boot.js — 셸·라우터·로그인. (v27 · Issue #8)
+   boot.js — 셸·라우터·로그인. (v32 · Issue #8)
    · 첫 화면은 HTML+CSS+이 파일뿐. 화면 모듈은 import() 로 그때 불러온다.
    · 해시 라우팅: #/ (오늘 브리핑) · #/a/{영역} · #/a/{영역}/{탭}
      안드로이드 뒤로가기·새로고침 복원이 브라우저 기본 동작으로 동작한다.
@@ -12,7 +12,7 @@ import { releaseAll, clearCache, activeCount, activeKeys, stats } from './core/s
 import './core/office.js';
 import { toast } from './ui/toast.js';
 
-const APP_VER = '31';
+const APP_VER = '32';
 const $ = s => document.querySelector(s);
 const state = { user: null, route: null, view: null, sdkError: '', sdkReady: false, lastVer: '' };
 
@@ -51,6 +51,12 @@ function goHome(){
 function syncHomeBtn(route){
   const b = $('#homeBtn');
   if (b) b.hidden = !(route && route.name !== 'home');
+  const t = $('#toktokBtn');
+  if (t){
+    const on = !!(route && route.name === 'chat');
+    t.setAttribute('aria-pressed', on ? 'true' : 'false');
+    t.setAttribute('aria-current', on ? 'page' : 'false');
+  }
 }
 
 function hrefFor(route){
@@ -226,6 +232,11 @@ function boot(){
   footer();
   $('#themeBtn')?.addEventListener('click', toggleTheme);
   $('#homeBtn')?.addEventListener('click', goHome);
+  /* v32 — 톡톡은 홈 카드가 아니라 상단 헤더에서 한 번에 연다 */
+  $('#toktokBtn')?.addEventListener('click', () => {
+    if (isDirty() && !window.confirm('저장하지 않은 입력이 있습니다. 톡톡으로 이동할까요?')) return;
+    navigate({ name: 'chat' });
+  });
   $('#authBtn')?.addEventListener('click', () => {
     if (state.user) accountSheet();
     else if (state.sdkError) loginSheet(state.sdkError);
@@ -247,7 +258,8 @@ function boot(){
   const initial = parseHash(location.hash);
   syncHomeBtn(initial);
   if (location.hash && initial.name === 'home') history.replaceState(null, '', '#/');
-  if (initial.name === 'area' && !['store', 'people', 'content', 'asset', 'life', 'biz'].includes(initial.area)){
+  /* v32 — 자산·신규사업 영역 제거: 정의에 없는 영역 해시는 홈으로 되돌린다 */
+  if (initial.name === 'area' && !['store', 'people', 'content', 'life'].includes(initial.area)){
     history.replaceState(null, '', '#/');
   }
   render();

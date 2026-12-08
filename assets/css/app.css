@@ -312,8 +312,11 @@ html[data-theme="dark"] .row .who{color:#B9E2CE}
 .bp-cnt,.bp-cnt2{display:flex;flex-direction:column;gap:2px;padding:8px 9px;border-radius:10px;background:rgba(255,255,255,.62);
   border:1px solid rgba(29,36,42,.07);font:600 10.5px/1.25 var(--font);color:#5d6871;min-width:0}
 .bp-cnt b,.bp-cnt2 b{font-size:15px;line-height:1;color:#1b2329;font-variant-numeric:tabular-nums}
-.bp-cnt2{border-color:rgba(47,108,143,.24);background:rgba(47,108,143,.06)}
+.bp-cnt2{border-color:rgba(47,108,143,.24);background:rgba(47,108,143,.06);cursor:pointer;text-align:left;font-family:var(--font)}
 .bp-cnt2 b{color:#2f5b72}
+/* v32 — 예약저장 칩을 누르면 예약저장한 원고만 보기(활성 표시) */
+.bp-cnt2.on{border-color:rgba(47,108,143,.55);background:rgba(47,108,143,.16);box-shadow:inset 0 0 0 1px rgba(47,108,143,.18)}
+.bp-cnt2.on b{color:#1d465c}
 .bp-cnt.on{background:rgba(44,122,86,.09);border-color:rgba(44,122,86,.22)}
 .bp-cnt.on b{color:#1f5b42}
 .bp-cnt .bp-sub,.bp-cnt2 .bp-sub{font-size:9px;color:#98a1a7;font-weight:500}
@@ -414,7 +417,7 @@ html[data-theme="dark"] .row .who{color:#B9E2CE}
 }
 
 /* ─────────────────────────────────────────────────────────────
-   v20 클럽하우스(park-ui.js renderClub) 화면은 제거됐다.
+   v20 클럽하우스(park-ui.js renderClub) 화면은 제거됐다(현재 채팅 화면은 v32 톡톡).
    남은 것은 아래 다크모드 보정뿐이다.
    ───────────────────────────────────────────────────────────── */
 
@@ -462,9 +465,9 @@ html[data-theme="dark"] .bp-img figcaption{color:var(--muted)}
 .navb[disabled]{opacity:.35}
 .wknav .mini2{margin-left:auto}
 
-/* 근무표 표 — 이름 · 요일(출근/퇴근) · 시간 · 보건증 */
-.hrws .wshd,.hrws .wsrow{grid-template-columns:74px 1fr 30px 68px;gap:6px}
-.hrws .wshd .hr,.hrws .wshd .cert{text-align:center}
+/* 근무표 표 — 이름 · 요일(출근/퇴근) · 시간 (v32: 보건증 열은 인사 > 보건증 탭으로 이동) */
+.hrws .wshd,.hrws .wsrow{grid-template-columns:74px 1fr 34px;gap:6px}
+.hrws .wshd .hr{text-align:center}
 .hrws .wsrow{padding:7px 8px}
 .hrws .wsrow.expired{border-color:color-mix(in srgb,var(--bad) 30%,transparent)}
 .hrws .days .d{height:34px;line-height:1.05;font-size:8.5px;flex-direction:column;gap:1px;display:flex;
@@ -480,8 +483,19 @@ html[data-theme="dark"] .bp-img figcaption{color:var(--muted)}
 .certb.soon{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
 .certb.expired{background:color-mix(in srgb,var(--bad) 13%,transparent);color:var(--bad)}
 .certb.none{background:transparent;border:1px dashed var(--line);color:var(--faint)}
-.certrow.expired{border-color:color-mix(in srgb,var(--bad) 26%,transparent)}
+.certrow.expired{border-color:color-mix(in srgb,var(--bad) 26%,transparent);background:color-mix(in srgb,var(--bad) 5%,var(--card))}
+.certrow.soon{border-color:color-mix(in srgb,var(--warn) 32%,transparent);background:color-mix(in srgb,var(--warn) 6%,var(--card))}
 .certrow .side{align-items:center}
+.certwarn{color:var(--bad);font-weight:750}
+.certb.soon,.certb.expired{font-weight:800}
+/* v32 — 보건증 상단 안내(재발급 필요·만료 임박) */
+.certnotice{margin:9px 0 0;padding:10px 12px;border-radius:11px;font:650 11.5px/1.45 var(--font);
+  border:1px solid var(--line);background:var(--ivory-100);color:var(--text)}
+.certnotice.bad{border-color:color-mix(in srgb,var(--bad) 30%,transparent);background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad)}
+.certnotice.warn{border-color:color-mix(in srgb,var(--warn) 32%,transparent);background:color-mix(in srgb,var(--warn) 10%,var(--card));color:color-mix(in srgb,var(--warn) 72%,var(--text))}
+.certnotice.ok{border-color:color-mix(in srgb,var(--ok) 24%,transparent);background:color-mix(in srgb,var(--ok) 7%,var(--card));color:color-mix(in srgb,var(--ok) 70%,var(--text))}
+.tile.bad .v{color:var(--bad)}
+.tile.warn .v{color:var(--warn)}
 
 /* 연차 · 상여 요약 */
 .lvsum{display:grid;gap:6px}
@@ -525,7 +539,7 @@ textarea.finput{min-height:70px;resize:vertical}
 .fconfirm p{margin:4px 0 0;color:var(--muted)}
 @media (max-width:420px){
   .fsheet .fform{grid-template-columns:1fr}
-  .hrws .wshd,.hrws .wsrow{grid-template-columns:62px 1fr 24px 58px;gap:3px}
+  .hrws .wshd,.hrws .wsrow{grid-template-columns:62px 1fr 26px;gap:3px}
   .hrws .days .d{font-size:8px}
 }
 
@@ -579,7 +593,7 @@ html[data-theme="dark"] .mcell.item.done .mk{border-color:#8FD3B6}
   #main{max-width:none;padding:0}
   .card{border:0;box-shadow:none;padding:0;background:#fff}
   .hrsch{border:0;box-shadow:none;padding:0}
-  .hrws .wshd,.hrws .wsrow{grid-template-columns:120px 1fr 40px 90px}
+  .hrws .wshd,.hrws .wsrow{grid-template-columns:120px 1fr 44px}
   .hrws .days .d{height:34px;font-size:9px;background:#fff !important;color:#111 !important;border:1px solid #bbb !important}
   .hrws .days .d.offday{border:0 !important;color:#ccc !important}
   .certb{background:#fff !important;color:#111 !important;border:1px solid #bbb !important}
@@ -588,8 +602,8 @@ html[data-theme="dark"] .mcell.item.done .mk{border-color:#8FD3B6}
 
 .acard.chat-card{--ac:#FAE275;color:var(--text);text-decoration:none}
 
-/* ── 클럽하우스 (회의실 지시창) ──
-   v24 클럽하우스 대화창을 초경량 화면 언어에 맞춰 다시 세운 스타일.
+/* ── 톡톡 (회의실 지시창) ──
+   v31 대화창(당시 클럽하우스)을 초경량 화면 언어에 맞춰 다시 세운 스타일 — v32에서 이름만 톡톡으로 바꿨다.
    대표 말풍선=노랑, 비서 말풍선=카드색, 시스템 알림=회색. */
 .club{display:flex;flex-direction:column;gap:10px}
 .club-head{display:grid;gap:5px;padding:14px 16px 13px;border-radius:var(--r);
@@ -710,3 +724,75 @@ html[data-theme="dark"] .mention{color:#8FD3B6;background:rgba(143,211,182,.14)}
   .club-members li{font-size:10px}
 }
 @media print{ .club{display:none} }
+
+/* ─────────────────────────────────────────────────────────────
+   v32 홈 — 통합 관리센터 4개 정사각형 카드 + 오늘 브리핑 3줄 아코디언
+   PC 1행 4열 / 모바일 2행 2열 · 카드에는 아이콘·제목만(설명·탭 수·상태 없음)
+   ───────────────────────────────────────────────────────────── */
+.hq4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:2px 0 0}
+.hqcard{position:relative;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:9px;padding:6px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:var(--text);
+  font-family:var(--font);cursor:pointer;box-shadow:var(--shadow);overflow:hidden;
+  background-image:radial-gradient(115% 85% at 50% 0%,color-mix(in srgb,var(--ac) 30%,transparent),transparent 72%)}
+.hqcard.store{--ac:var(--store)}
+.hqcard.people{--ac:var(--people)}
+.hqcard.content{--ac:var(--content)}
+.hqcard.life{--ac:var(--life)}
+.hqcard:active{transform:scale(.985)}
+.hqcard .hqi{display:flex;align-items:center;justify-content:center;width:46%;max-width:60px;aspect-ratio:1/1;
+  border-radius:15px;background:color-mix(in srgb,var(--ac) 58%,var(--card));
+  border:1px solid color-mix(in srgb,var(--dg-700) 10%,transparent)}
+.hqcard .hqi svg{width:58%;height:58%;fill:none;stroke:var(--dg-900);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+html[data-theme="dark"] .hqcard .hqi{background:color-mix(in srgb,var(--ac) 34%,var(--card))}
+html[data-theme="dark"] .hqcard .hqi svg{stroke:#EAF0EA}
+.hqcard .hqn{font:800 12.5px/1.2 var(--font);letter-spacing:-.01em;text-align:center;word-break:keep-all}
+
+.bri{margin:12px 0 0}
+.bri-cap{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 2px 6px}
+.bri-cap > span:first-child{font:800 12px/1 var(--font);color:var(--text);letter-spacing:.01em}
+.bri-time{font:600 10px/1 var(--font);color:var(--faint)}
+.brrow{border:1px solid var(--line);border-radius:12px;background:var(--card);margin-bottom:6px;overflow:hidden}
+.brrow.open{border-color:color-mix(in srgb,var(--dg-500) 30%,var(--line))}
+.brhead{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:0 12px;border:0;background:transparent;
+  color:var(--text);font:700 12.5px/1 var(--font);text-align:left}
+.brl{flex:1;min-width:0}
+.brn{min-width:22px;text-align:right;font:800 13.5px/1 var(--font);font-variant-numeric:tabular-nums;color:var(--dg-700)}
+html[data-theme="dark"] .brn{color:#8FD3B6}
+.brc{font-size:10px;color:var(--faint);transition:transform .15s ease}
+.brrow.open .brc{transform:rotate(180deg)}
+.brbody{padding:0 9px 8px}
+.brlist{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.brlist li{display:flex;align-items:baseline;gap:8px;padding:5px 7px;border-radius:8px;background:var(--ivory-100);
+  font-size:11px;color:var(--text);min-width:0}
+.brlist li b{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brlist li span{color:var(--muted);font-size:10px;margin-left:auto;white-space:nowrap;flex:none}
+.brlist.tap li{padding:0;background:transparent}
+.brlist.tap button{display:flex;align-items:baseline;gap:8px;width:100%;padding:6px 7px;border:0;border-radius:8px;
+  background:var(--ivory-100);color:var(--text);font:inherit;font-size:11px;text-align:left;min-height:32px}
+.brlist.tap button span{color:var(--muted);font-size:10px;margin-left:auto;white-space:nowrap;flex:none}
+.brnone{margin:0;padding:4px 7px 6px;font-size:11px;color:var(--faint)}
+.signin.compact{padding:10px 12px;margin:8px 0 0;border:1px dashed var(--line);border-radius:12px;
+  display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.signin.compact p{margin:0;font-size:11px;color:var(--muted)}
+
+@media (max-width:640px){
+  /* 모바일 한 화면 — 헤더 + 2×2 카드 + 브리핑 3줄 */
+  .hq4{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:0}
+  .hqcard{gap:6px;border-radius:14px}
+  .hqcard .hqi{width:42%;max-width:52px;border-radius:13px}
+  .hqcard .hqn{font-size:12px}
+  .bri{margin-top:8px}
+  .brhead{min-height:38px;font-size:12px}
+  .brrow{margin-bottom:5px}
+  #main{padding-top:4px}
+}
+@media (max-width:360px){
+  .hqcard .hqn{font-size:11px}
+}
+.tbtn.toktok{background:color-mix(in srgb,var(--store) 26%,var(--ivory-100));border-color:color-mix(in srgb,var(--store) 42%,var(--line));color:var(--dg-900)}
+html[data-theme="dark"] .tbtn.toktok{color:#F6F0E2}
+/* 좁은 화면 — 브랜드 부제를 숨기고 톡톡 이름은 남긴다(한 번에 여는 버튼임을 보이게) */
+@media (max-width:420px){
+  .brand span{display:none}
+  .tbtn.toktok{padding:0 9px;font-size:11px}
+}

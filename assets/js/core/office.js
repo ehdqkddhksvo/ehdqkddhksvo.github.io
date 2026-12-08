@@ -1,8 +1,8 @@
 /* ─────────────────────────────────────────────────────────────
    core/office.js — 기존 업무 전달 경로 보존 (Issue #8: 입력창은 없애되 경로는 폐기 금지)
    ─────────────────────────────────────────────────────────────
-   대표 화면에서 큰 업무 입력창·클럽하우스는 제거했지만, 셋톡↔피티 전달이 실제로
-   확인되기 전까지 기존 전달 경로를 코드로 남긴다. 클럽하우스(구 톡톡)는 동일한 경로를 사용한다
+   대표 화면에서 큰 업무 입력창은 제거했지만, 셋톡↔피티 전달이 실제로
+   확인되기 전까지 기존 전달 경로를 코드로 남긴다. 톡톡(구 클럽하우스)은 동일한 경로를 사용한다
    (window.__office.write / sendMessage 로만 접근 — QA·비상 전달용).
 
    · write(path, value)      : /office/{path} 에 쓰기(기존 write() 와 같은 동작)
@@ -44,7 +44,7 @@ export function parseMentions(text){
 }
 export function hasMention(text, name){ return parseMentions(text).includes(name); }
 
-// v24 클럽하우스의 비서 키와 표시 이름.
+// 톡톡(구 클럽하우스)의 비서 키와 표시 이름.
 export const CEO_NAME = '대표님';
 export const CHAT_TARGETS = Object.freeze({
   popo: '포포', shushu: '슈슈', shudi: '슈디', piti: '피티',
@@ -66,7 +66,7 @@ export function chatReceipts(message){
     });
 }
 
-/* 클럽하우스 메시지 관리 — 기존 노드(/office/messages/{id})만 고친다.
+/* 톡톡 메시지 관리 — 기존 노드(/office/messages/{id})만 고친다.
    삭제는 기록을 지우지 않고 deletedAt 으로 내용만 가린다(대화 순서·수신 기록 보존). */
 export async function patchMessage(id, patch){
   const key = String(id || '').trim();

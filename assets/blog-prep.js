@@ -14,7 +14,7 @@
    헤더 이름은 아래 FIELD_ALIASES 별칭으로 흡수한다. 값은 전부 문자열로 본다.
    ───────────────────────────────────────────────────────────── */
 
-export const BLOG_PREP_VERSION = '29';
+export const BLOG_PREP_VERSION = '32';
 export const NAVER_BLOG_URL = 'https://blog.naver.com/';
 export const IMAGE_SLOTS = ['00', '01', '02', '03', '04', '05'];
 
@@ -107,6 +107,32 @@ export function prepViewState(item, mark){
   if (status === PREP_MARK.DONE) return ST.PUBLISHED;
   if (status === PREP_MARK.RESERVED) return ST.RESERVED;
   return (item && item.state) || ST.UNCLEAR;
+}
+
+/* 목록 순서 — 준비 → 예약저장 → 준비 중 → 발행 완료 → 그 밖 */
+export const PREP_RANK = { ready: 0, reserved: 1, preparing: 2, published: 3, unreviewed: 4, unclear: 5 };
+
+/**
+ * 화면 목록 — 필터와 정렬을 한 곳에서 계산한다(순수 · DOM 없음).
+ *  · 기본: 발행 준비 + 예약저장 + 준비 중
+ *  · onlyReserved: 예약저장을 직접 누른 원고만(잘못 누른 것을 찾아 해제하는 보기)
+ *  · showPublished / showOthers / showHidden: 각각 토글로만 포함
+ */
+export function filterPrepItems(items, marks, opts = {}){
+  const showPublished = !!opts.showPublished;
+  const showOthers = !!opts.showOthers;
+  const showHidden = !!opts.showHidden;
+  const onlyReserved = !!opts.onlyReserved;
+  return applyPrepState(items, marks).filter(it => {
+    if (it.hidden && !showHidden) return false;
+    const st = it.viewState;
+    if (onlyReserved) return st === ST.RESERVED;
+    if (st === ST.PUBLISHED) return showPublished;
+    if (st === ST.UNREVIEWED || st === ST.UNCLEAR) return showOthers;
+    return st === ST.READY || st === ST.RESERVED || st === ST.PREPARING;
+  }).sort((a, b) => (PREP_RANK[a.viewState] - PREP_RANK[b.viewState])
+    || String(b.date || '').localeCompare(String(a.date || ''))
+    || String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
 }
 
 /** 원고 목록 + 저장본 → 화면 목록(불변 · 원본 items 는 건드리지 않는다) */

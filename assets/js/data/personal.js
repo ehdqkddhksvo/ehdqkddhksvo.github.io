@@ -1,6 +1,7 @@
 /* ─────────────────────────────────────────────────────────────
-   data/personal.js — 개인 > 가족 구성원 · 건강 · 일정 · 여행 (순수 함수)
+   data/personal.js — 개인 > 자동이체 · 건강 · 일정 · 여행 (순수 함수)
    ─────────────────────────────────────────────────────────────
+   · 자동이체는 가족과 무관하게 독립 저장한다(매월 출금일·금액·계좌).
    · 가족 ID 하나로 건강·일정·여행을 연결한다.
    · 값이 없으면 만들지 않는다(빈 문자열 유지). 중복 입력은 키로 막는다.
    · 저장 위치는 /secure/personal/... 비공개 영역만 — 공개 저장소·시트에 쓰지 않는다.
@@ -69,6 +70,54 @@ export function familyName(list, id){
 }
 export function familyNames(list, ids){
   return (Array.isArray(ids) ? ids : []).map(id => familyName(list, id) || id).filter(Boolean);
+}
+
+/* ── 자동이체 (v32 — 개인 > 가족 대신 추가) ──
+   매월 같은 날 빠져나가는 고정 지출을 비공개 저장소(/secure/personal/autopay)에 적는다.
+   값이 없으면 0/'—'로 두고, 금액을 추정해 채우지 않는다. */
+export const AUTOPAY_CYCLES = ['매월'];
+export function toDayOfMonth(v){
+  const n = Math.trunc(Number(String(v == null ? '' : v).replace(/[^\d]/g, '')));
+  return Number.isFinite(n) && n >= 1 && n <= 31 ? n : 0;
+}
+export function normAutopay(raw, id){
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const name = str(o.name || o.title, 60);
+  if (!name) return null;
+  return {
+    id: id || o.id || newKey('ap'),
+    name,
+    day: toDayOfMonth(o.day || o.payDay),
+    amount: Math.max(0, Math.round(Number(o.amount) || 0)),
+    account: str(o.account, 80),
+    cycle: AUTOPAY_CYCLES.includes(o.cycle) ? o.cycle : '매월',
+    memo: str(o.memo, 200),
+    at: Number(o.at) || 0
+  };
+}
+export function autopayList(val){
+  if (!val || typeof val !== 'object') return [];
+  const out = [];
+  for (const [id, raw] of Object.entries(val)){
+    const r = normAutopay(raw, id);
+    if (r) out.push(r);
+  }
+  /* 출금일 오름차순 — 날짜 없는 항목은 뒤로 */
+  return out.sort((a, b) => (a.day || 99) - (b.day || 99) || a.name.localeCompare(b.name, 'ko'));
+}
+export function validateAutopay(rec){
+  const errs = [];
+  if (!rec.name) errs.push('항목명을 입력해 주세요');
+  if (!rec.day) errs.push('출금일을 1~31 사이 숫자로 입력해 주세요');
+  if (rec.amount != null && (Number.isNaN(Number(rec.amount)) || Number(rec.amount) < 0)) errs.push('금액은 0 이상이어야 합니다');
+  return errs;
+}
+export function autopayDuplicate(list, rec){
+  return (list || []).some(a => a.id !== rec.id && a.name === rec.name && a.day === rec.day && a.account === rec.account);
+}
+/** 월 합계 — 금액이 적힌 항목만 더한다(비어 있으면 0) */
+export function autopayMonthlyTotal(list){
+  return (Array.isArray(list) ? list : []).reduce((s, a) => s + (Number(a.amount) || 0), 0);
 }
 
 /* ── 건강 ── */

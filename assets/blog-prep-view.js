@@ -13,8 +13,8 @@ import {
   buildPrepList, copyPayload, fetchSheetPayload, demoPayload, imageFileName, zipNameFor,
   extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION,
   PREP_MARK, PREP_STATE_PATH, PREP_MARK_LABEL, applyPrepState, normalizePrepState, prepStateObject,
-  blankPrepMark, nextMarkStatus, summarizePrep, statusPostBody, safeStateId
-} from './blog-prep.js?v=27';
+  blankPrepMark, nextMarkStatus, summarizePrep, statusPostBody, safeStateId, filterPrepItems
+} from './blog-prep.js?v=32';
 
 const LS_ENDPOINT = 'pickleBlogPrepEndpoint';
 const LS_STATE = 'pickleBlogPrepState';   /* 로그인 전·데모·오프라인 폴백 저장 */
@@ -31,8 +31,6 @@ function shortDate(d){
   const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[2]}.${m[3]}` : String(d || '');
 }
-/* 목록 순서 — 준비 → 예약저장 → 준비 중 → 발행 완료 → 그 밖 */
-const RANK = { ready: 0, reserved: 1, preparing: 2, published: 3, unreviewed: 4, unclear: 5 };
 
 export class BlogPrepView {
   constructor({ host, toast, dataUrl, deps }){
@@ -60,6 +58,7 @@ export class BlogPrepView {
     this.showPublished = false;
     this.showOthers = false;
     this.showHidden = false;        /* 숨긴 원고도 필요하면 다시 보고 복원 */
+    this.onlyReserved = false;      /* v32 — '예약저장' 칩을 누르면 예약저장한 원고만 모아 본다 */
     this.openImgs = new Set();      /* 카드를 펼쳤을 때만 썸네일 6장을 불러온다(지연 로딩) */
     this.lastCopy = null;
     this.lastZip = null;
@@ -233,18 +232,20 @@ export class BlogPrepView {
 
   /* ── 목록 필터 ──
      기본 = 발행 준비 + 예약저장 + 준비 중(이미지 누락을 숨기지 않는다).
-     발행 완료(시트 근거 또는 화면 체크)·검수 전·확인 필요·숨긴 원고는 토글로만 보인다. */
+     발행 완료(시트 근거 또는 화면 체크)·검수 전·확인 필요·숨긴 원고는 토글로만 보인다.
+     v32 — 상단 'N 예약저장' 칩을 누르면 예약저장한 원고만 보인다(잘못 누른 것 찾아 해제). */
   visible(){
-    const applied = applyPrepState(this.list.items, this.marks);
-    return applied.filter(it => {
-      if (it.hidden && !this.showHidden) return false;
-      const st = it.viewState;
-      if (st === ST.PUBLISHED) return this.showPublished;
-      if (st === ST.UNREVIEWED || st === ST.UNCLEAR) return this.showOthers;
-      return st === ST.READY || st === ST.RESERVED || st === ST.PREPARING;
-    }).sort((a, b) => (RANK[a.viewState] - RANK[b.viewState])
-      || (b.date || '').localeCompare(a.date || '')
-      || a.title.localeCompare(b.title, 'ko'));
+    return filterPrepItems(this.list.items, this.marks, {
+      showPublished: this.showPublished, showOthers: this.showOthers,
+      showHidden: this.showHidden, onlyReserved: this.onlyReserved
+    });
+  }
+
+  /* 예약저장 필터에서만 쓰는 빈 상태 — 기본 빈 상태와 다른 이유를 말한다. */
+  reservedEmptyHtml(){
+    return `<div class="bp-empty" data-bp-empty="reserved"><b>예약저장한 원고가 없습니다.</b>
+      <span>원고 카드의 ‘🕘 예약저장’을 누르면 이 목록에 모입니다. 다시 누르면 해제됩니다.</span>
+      <span class="bp-need">전체 목록으로 돌아가려면 위 ‘예약저장만 보기’를 다시 누르세요.</span></div>`;
   }
 
   allApplied(){ return applyPrepState(this.list.items, this.marks); }
@@ -273,7 +274,9 @@ export class BlogPrepView {
         <div class="bp-counts" data-bp-counts>
           <span class="bp-cnt on"><b>${c.ready}</b> 발행 준비</span>
           <span class="bp-cnt"><b>${c.preparing}</b> 준비 중</span>
-          <span class="bp-cnt2" data-bp-count="reserved"><b>${c.reserved}</b> 예약저장</span>
+          <button type="button" class="bp-cnt2${this.onlyReserved ? ' on' : ''}" data-bp-count="reserved" data-bp-onlyreserved
+            aria-pressed="${this.onlyReserved ? 'true' : 'false'}"
+            title="예약저장을 누른 원고만 모아 봅니다(잘못 누른 것은 여기서 해제)"><b>${c.reserved}</b> 예약저장${this.onlyReserved ? '만 보기 ✕' : ''}</button>
           <span class="bp-cnt"><b>${c.published}</b> 발행 완료 <span class="bp-sub">기본 제외</span></span>
           <span class="bp-cnt"><b>${c.unreviewed + c.unclear}</b> 확인 필요</span>
         </div>
@@ -293,7 +296,7 @@ export class BlogPrepView {
           <span class="bp-sethint">이 브라우저에만 저장됩니다 · 저장소에 비밀키를 두지 않습니다</span>
         </div>
       </form>
-      ${this.emptyHtml(c)}
+      ${this.emptyHtml(c, rows)}
       <div class="bp-list">${rows.map(it => this.cardHtml(it)).join('')}</div>
       <p class="bp-note" data-bp-note>${this.noteHtml()}</p>`;
     this.bind();
@@ -303,7 +306,7 @@ export class BlogPrepView {
     try { return localStorage.getItem(LS_ENDPOINT) || ''; } catch (e) { return ''; }
   }
 
-  emptyHtml(c){
+  emptyHtml(c, rows = []){
     if (this.src.kind === 'unconfigured'){
       return `<div class="bp-empty" data-bp-empty="unconfigured">
         <b>콘텐츠관리 시트에 아직 연결되지 않았습니다.</b>
@@ -314,6 +317,8 @@ export class BlogPrepView {
     if (this.src.kind === 'error'){
       return `<div class="bp-empty" data-bp-empty="error"><b>시트를 불러오지 못했습니다.</b><span>${esc(this.src.detail || '')} — 잠시 뒤 다시 시도해 주세요. 발행 상태를 추측해 채우지 않습니다.</span></div>`;
     }
+    /* v32 — 예약저장만 보기에서는 이유를 다르게 말한다 */
+    if (this.onlyReserved && !rows.length) return this.reservedEmptyHtml();
     if (!c.ready && !c.preparing && !c.reserved && !c.published && !c.unreviewed && !c.unclear){
       return `<div class="bp-empty" data-bp-empty="none"><b>발행 준비 원고가 없습니다.</b><span>미발행·검수 완료 원고가 시트에 기록되면 여기에 나타납니다.</span></div>`;
     }
@@ -325,6 +330,7 @@ export class BlogPrepView {
     if (this.src.kind === 'demo') bits.unshift('데모 데이터입니다 — 실제 콘텐츠관리 시트 원고가 아닙니다.');
     if (this.counts().dupIds) bits.push('같은 원고 ID 행 ' + this.counts().dupIds + '건은 한 건으로 합쳐 표시했습니다(삭제하지 않음).');
     bits.push('발행완료·예약저장·숨기기는 이 화면의 표시만 바꿉니다. 시트 원고를 지우거나 발행하지 않습니다.');
+    bits.push('위 「예약저장」 칩을 누르면 예약저장한 원고만 모아 봅니다 — 잘못 누른 원고는 거기서 바로 해제할 수 있습니다.');
     return bits.map(esc).join('<br>');
   }
 
@@ -417,8 +423,15 @@ export class BlogPrepView {
   }
 
   onClick(e){
-    const btn = e.target.closest('[data-bp-copy],[data-bp-zip],[data-bp-preview],[data-bp-setting],[data-bp-clear],[data-bp-zoom],[data-bp-setstatus],[data-bp-sethidden],[data-bp-expand]');
+    const btn = e.target.closest('[data-bp-copy],[data-bp-zip],[data-bp-preview],[data-bp-setting],[data-bp-clear],[data-bp-zoom],[data-bp-setstatus],[data-bp-sethidden],[data-bp-expand],[data-bp-onlyreserved]');
     if (!btn) return;
+    /* 예약저장 칩 — 예약저장한 원고만 보기 / 전체로 돌아가기 */
+    if (btn.hasAttribute('data-bp-onlyreserved')){
+      this.onlyReserved = !this.onlyReserved;
+      this.render();
+      this.toast(this.onlyReserved ? '예약저장한 원고만 보는 중 · 카드에서 다시 누르면 해제됩니다' : '전체 목록으로 돌아왔습니다');
+      return;
+    }
     /* 카드 펼침: 이때만 이미지 6장을 요청한다(ZIP 은 원본 URL 을 직접 받는다) */
     if (btn.hasAttribute('data-bp-expand')){
       const key = btn.dataset.bpExpand;

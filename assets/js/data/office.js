@@ -104,15 +104,55 @@ export function weekLabel(week){
   return week.slice(5).replace('-', '.') + '~' + end.slice(5).replace('-', '.');
 }
 
+/* ── v32 홈 브리핑 정리 ────────────────────────────────────
+   · 같은 제목·결과는 한 번만(중복 업무 결과 제거)
+   · 확인 필요는 같은 업무 id(없으면 제목+사유)로 중복 제거
+   값은 그대로 두고 화면에 보일 목록만 줄인다. */
+export function tidyBriefing(briefing){
+  const b = briefing && typeof briefing === 'object' ? briefing : {};
+  const seenResult = new Set();
+  const results = (Array.isArray(b.results) ? b.results : []).filter(r => {
+    const k = String(r.title || '') + '|' + String(r.text || '');
+    if (seenResult.has(k)) return false;
+    seenResult.add(k);
+    return true;
+  });
+  /* 확인 필요 — 같은 제목·사유·담당이면 한 줄로(키가 달라도 화면에 같은 줄이 두 번 나오지 않게) */
+  const seenConfirm = new Set();
+  const confirm = (Array.isArray(b.confirm) ? b.confirm : []).filter(c => {
+    const k = [c.title, c.why, c.owner].map(v => String(v || '')).join('|');
+    if (seenConfirm.has(k)) return false;
+    seenConfirm.add(k);
+    return true;
+  });
+  const seenEvent = new Set();
+  const important = (Array.isArray(b.important) ? b.important : []).filter(x => {
+    const k = String(x.title || '').trim();
+    if (!k || seenEvent.has(k)) return false;
+    seenEvent.add(k);
+    return true;
+  });
+  return { ...b, results, confirm, important };
+}
+
+/* 지난 주 일정인가 — 주 마지막 날(일요일)이 오늘보다 앞서면 지난 일정으로 본다.
+   (행사 항목에는 날짜가 없으므로 주차 기준으로만 판단한다 — 화면에서 임의 날짜를 만들지 않음) */
+export function scheduleIsPast(schedule, todayKst){
+  if (!schedule || !schedule.week) return false;
+  const end = schedule.weekEnd || shiftDate(schedule.week, 6);
+  const today = String(todayKst || kstDate(new Date()));
+  return !!end && end < today;
+}
+
 /* 업무 → 영역 추정: 화면 이동에만 쓴다(데이터 가공·표시 아님).
-   '교육'은 인사 > 교육 탭이 없어진 뒤에도 교육 업무를 인사 화면으로 보내는 이동용 낱말일 뿐이다. */
+   '교육'은 인사 > 교육 탭이 없어진 뒤에도 교육 업무를 인사 화면으로 보내는 이동용 낱말일 뿐이다.
+   v32 — 자산·신규사업 영역 제거로 그 두 줄을 뺐다. 그 주제의 업무는 영역 없음('')이 되어
+   홈 카드 건수에 잠기지 않는다(브리핑 '확인 필요'에는 그대로 나온다). */
 const AREA_WORDS = [
   ['store', ['매출', '리뷰', '배민', '요기요', '도미노', '정산', '메뉴', '푸드코스트', '손익']],
   ['people', ['근무', '급여', '연차', '상여', '보건증', '교육', '채용', '직원', '인사']],
   ['content', ['블로그', '원고', '키워드', '쇼츠', '숏폼', '릴스', '영상', '발행', '콘텐츠', '호기']],
-  ['asset', ['계좌', '카드', '세금', '투자', '자산', '가계부']],
-  ['life', ['여행', '가족', '건강', '오사카', '만다라트', '비발디', '생활']],
-  ['biz', ['사업', '시장', '조사', '아이디어', '검증', '실험', '신규', '부업']]
+  ['life', ['여행', '가족', '건강', '오사카', '만다라트', '비발디', '생활']]
 ];
 export function guessArea(t){
   const hay = (t.title + ' ' + (t.detail || '')).toLowerCase();

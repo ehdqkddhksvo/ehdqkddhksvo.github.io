@@ -6,9 +6,11 @@
    · 엑셀 파서는 누를 때만 지연 로딩(import) — 첫 화면 용량 예산 밖.
    · 미리보기(주차·직원·오류·경고·변경) 확인 뒤 반영. 같은 주는 교체(중복 없음),
      빈 보건증 만료일은 기존 값을 덮어쓰지 않는다.
+   · v32 — 보건증은 근무표 화면에 표시하지 않는다(별도 '인사 > 보건증' 탭).
+     대신 업로드할 때 추출한 직원별 만료일을 /secure/hr/certificates 로 자동 연동한다.
    · 원본 파일은 /secure/driveConfig Apps Script 로 비공개 Drive 에 보관(설정 시).
      구조화 값은 /secure/hr/schedules/{week} 에만 저장한다.
-   · 보건증 만료/임박 배지 · 주차별 조회 · A4 가로 인쇄.
+   · 주차별 조회 · A4 가로 인쇄.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { confirmSheet } from '../ui/sheet.js';
@@ -16,7 +18,7 @@ import { esc } from '../core/format.js';
 import { securePut } from '../core/secure.js';
 import { invalidate } from '../core/store.js';
 import { loadSchedules, weekRange, weekEndOf, todayKst, isWorking } from './hr-common.js';
-import { certStatus } from '../hr/schedule-import.js';
+import { certificateRecords, certWatch, certificatePayload, certSummary } from '../hr/certificates.js';
 
 const WD = ['월', '화', '수', '목', '금', '토', '일'];
 const ACCEPT = '.xls,.xlsx,.xlsm,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12';
@@ -53,23 +55,15 @@ export async function mount(host, ctx){
       host.appendChild(fileInput); wire(); return;
     }
     const w = S.weeks[Math.max(0, Math.min(S.idx, S.weeks.length - 1))];
-    const today = todayKst();
     const head = `<div class="wshd"><span>${esc(weekRange(w.week, w.weekEnd))}</span>
       <span class="wd">${WD.map((d, i) => {
-        const isToday = w.week === mondayOf(today) && i === ((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7);
+        const isToday = w.week === mondayOf(todayKst()) && i === ((new Date(todayKst() + 'T12:00:00Z').getUTCDay() + 6) % 7);
         return `<span${isToday ? ' style="color:var(--dg-700);font-weight:800"' : ''}>${d}</span>`;
-      }).join('')}</span><span class="hr">시간</span><span class="cert">보건증</span></div>`;
-    const rows = w.rows.map(r => {
-      const cs = certStatus(r.certExpiry, today);
-      const cert = !r.certExpiry
-        ? '<span class="certb none" title="보건증 만료일 미등록">미등록</span>'
-        : `<span class="certb ${cs.state}" title="보건증 만료일 ${esc(r.certExpiry)}">${esc(shortDate(r.certExpiry))}${cs.state === 'expired' ? ' <b>만료</b>' : cs.state === 'soon' ? ' <b>임박</b>' : ''}</span>`;
-      return `<div class="wsrow hrw${cs.state === 'expired' ? ' expired' : ''}">
+      }).join('')}</span><span class="hr">시간</span></div>`;
+    const rows = w.rows.map(r => `<div class="wsrow hrw">
         <div class="nm">${esc(r.name)}<small>${esc(r.role || r.section || '')}${r.hours != null ? ' · ' + r.hours + 'h' : ''}</small></div>
         <div class="days">${r.days.map((v, i) => dayCell(v, i)).join('')}</div>
-        <div class="hr">${r.hours == null ? '—' : esc(String(r.hours))}</div>
-        <div class="cert">${cert}</div></div>`;
-    }).join('');
+        <div class="hr">${r.hours == null ? '—' : esc(String(r.hours))}</div></div>`).join('');
     const counts = `<div class="footnote" style="margin-top:8px">출근 인원 · ${w.counts.map((n, i) => `${WD[i]} ${esc(String(n == null ? '—' : n))}`).join(' · ')}명</div>`;
     host.innerHTML = `<div class="card hrsch">
         <div class="hd">
@@ -108,8 +102,7 @@ export async function mount(host, ctx){
     if (one) return `<span class="d no" title="${WD[i]} ${one[1]} — 퇴근 미기록">${one[1]}</span>`;
     return `<span class="d">${esc(String(v).slice(0, 6))}</span>`;
   }
-  function shortDate(d){ return String(d).slice(2).replace(/-/g, '.'); }
-  function mondayOf(dateStr){
+  function shortDate(d){ return String(d).slice(2).replace(/-/g, '.'); }  function mondayOf(dateStr){
     const d = new Date(dateStr + 'T12:00:00Z');
     const back = (d.getUTCDay() + 6) % 7;
     d.setUTCDate(d.getUTCDate() - back);
@@ -199,8 +192,13 @@ export async function mount(host, ctx){
       if (m.diff.missing.length) bits.push('새 파일에 없는 ' + m.diff.missing.length + '명은 기존 행 유지');
       lists.push({ title: weekRange(w.week, w.weekEnd) + ' · ' + w.rows.length + '명', text: bits.join(' · ') });
     }
-    if (rec.expired.length) lists.push({ title: '보건증 만료', count: rec.expired.length, items: rec.expired.slice(0, 8), tone: 'warn' });
-    if (rec.soon.length) lists.push({ title: '보건증 임박(30일 내)', count: rec.soon.length, items: rec.soon.slice(0, 8), tone: 'warn' });
+    /* v32 — 보건증은 근무표 화면에 나열하지 않고, 인사 > 보건증 탭 자동 연동 결과만 한 줄로 알린다. */
+    lists.push({
+      title: '보건증 자동 연동',
+      text: `보건증 만료일 → 인사 > 보건증 탭에 반영합니다`
+        + ` · 재발급 필요 ${rec.expired.length}명 · 만료 임박(30일 내) ${rec.soon.length}명`
+        + (rec.expired.length || rec.soon.length ? ' — 반영 뒤 보건증 탭에서 강조 표시됩니다' : '')
+    });
     if (allErrors.length) lists.push({ title: '오류', count: allErrors.length, items: allErrors.slice(0, 8), tone: 'err' });
     if (allWarns.length) lists.push({ title: '확인', count: allWarns.length, items: allWarns.slice(0, 8), tone: 'warn' });
     lists.push({
@@ -242,10 +240,26 @@ export async function mount(host, ctx){
           catch (e){ ctx.toast('원본 보관은 실패했습니다 · 구조화 값은 저장됨', 3200); }
         }
         invalidate('hrSchedules');
-        ctx.toast(`${saved.length}주 근무표를 반영했습니다 · 직원 ${rec.employees}명`, 2600);
         await load();
+        const linked = await syncCertificates();
+        ctx.toast(`${saved.length}주 근무표를 반영했습니다 · 직원 ${rec.employees}명`
+          + (linked ? ` · 보건증 ${linked.total}명 연동` : ' · 보건증 연동은 실패'), 3000);
       }
     });
+  }
+
+  /* v32 — 근무표의 직원별 보건증 만료일을 /secure/hr/certificates 로 자동 연동.
+     한 번의 PUT 으로 이름별 1건씩 저장한다(여러 주를 합쳐도 빈 값이 앞 주 값을 덮지 않는다). */
+  async function syncCertificates(){
+    try {
+      const list = certWatch(certificateRecords(S.weeks), todayKst());
+      await securePut('hr/certificates', certificatePayload(list, { source: 'hr-schedule' }));
+      invalidate('hrCertificates');
+      return certSummary(list);
+    } catch (e){
+      ctx.toast('보건증 연동 저장은 실패했습니다 · 근무표는 저장됨 (' + String(e.message || e).slice(0, 50) + ')', 3600);
+      return null;
+    }
   }
 
   async function postDrive(cfg, file, weekKeys){

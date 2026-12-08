@@ -1,9 +1,10 @@
 /* ─────────────────────────────────────────────────────────────
-   views/personal.js — 개인 > 가족 구성원 · 건강 · 일정 · 여행
+   views/personal.js — 개인 > 자동이체 · 건강 · 일정 · 여행 (+ 2027 만다라트는 별도 모듈)
    ─────────────────────────────────────────────────────────────
    · 각 탭 제목 오른쪽 작은 '+ 추가'(터치 44px). 기존 항목을 누르면 수정·삭제.
-   · 새 하위 메뉴는 만들지 않는다(있는 5개 탭 그대로).
-   · 가족 ID로 건강·일정·여행을 연결한다. 가족을 지워도 기록의 이름 표기는 남긴다.
+   · 새 하위 메뉴는 만들지 않는다(있는 4개 탭 그대로 — v32에서 '가족' 탭을 빼고 '자동이체'를 넣었다).
+   · 가족 ID로 건강·일정·여행을 연결한다. 가족 구성원 원본(/secure/personal/family)은
+     탭으로 열지 않고, 건강 기록을 처음 만들 때(가족이 없을 때)만 등록 버튼을 보인다.
    · 저장은 /secure/personal/... 비공개 영역만.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
@@ -15,14 +16,16 @@ import {
   RELATIONS, HEALTH_KINDS, familyList, normFamily, validateFamily, familyDuplicate, familyName, familyNames,
   healthList, normHealth, validateHealth, healthDuplicate,
   personalScheduleList, normPersonalSchedule, validatePersonalSchedule, scheduleDuplicate,
-  travelList, normTravel, validateTravel, travelDuplicate, travelDays, newKey, pruneFamilyLinks
+  travelList, normTravel, validateTravel, travelDuplicate, travelDays, newKey, pruneFamilyLinks,
+  autopayList, normAutopay, validateAutopay, autopayDuplicate, autopayMonthlyTotal
 } from '../data/personal.js';
 
-const TITLE = { family: '가족 구성원', health: '건강', schedule: '일정', travel: '여행' };
-const PATH = { family: 'family', health: 'health', schedule: 'schedule', travel: 'travel' };
+const TITLE = { autopay: '자동이체', family: '가족 구성원', health: '건강', schedule: '일정', travel: '여행' };
+const PATH = { autopay: 'autopay', family: 'family', health: 'health', schedule: 'schedule', travel: 'travel' };
 
 export async function mount(host, ctx, area, tab){
-  const mode = tab && TITLE[tab.id] ? tab.id : 'family';
+  /* v32: '가족' 탭 제거 · '자동이체' 탭 추가 — 기본 탭은 자동이체. (구 라우트 #/a/life/family → area.js가 기본 탭 폴백) */
+  const mode = tab && TITLE[tab.id] ? tab.id : 'autopay';
   const S = { loading: true, err: '', family: [], items: [] };
   host.innerHTML = '';
   if (!ctx.user){ host.innerHTML = stateBox('denied', { sub: '로그인하면 개인 기록이 열립니다.' }); return { destroy(){} }; }
@@ -43,9 +46,17 @@ export async function mount(host, ctx, area, tab){
             <p>${f.birth ? '생일 ' + esc(f.birth) : '생년월일 미기록'}${f.anniversary ? ' · 기념일 ' + esc(f.anniversary) : ''}${f.phone ? ' · ' + esc(f.phone) : ''}${f.memo ? ' · ' + esc(f.memo) : ''}</p></div>
           <div class="side">${ageOf(f.birth)}</div>
         </li>`).join('')}</ul>` : `<p class="sub" style="margin-top:8px">등록된 가족이 없습니다. + 추가로 이름·관계를 적어 주세요.</p>`;
+    } else if (mode === 'autopay'){
+      body = S.items.length ? `<ul class="rows" style="margin-top:8px">${S.items.map(a =>
+        `<li class="row" data-edit="${esc(a.id)}" tabindex="0" role="button" aria-label="${esc(a.name)} 수정">
+          <div class="who">${a.day ? esc(String(a.day)) + '일' : '·'}</div>
+          <div class="body"><b>${esc(a.name)}</b>
+            <p>매월 ${a.day ? esc(String(a.day)) + '일' : '출금일 미기록'}${a.amount ? ' · ' + esc(a.amount.toLocaleString('ko-KR')) + '원' : ' · 금액 미기록'}${a.account ? ' · ' + esc(a.account) : ''}${a.memo ? ' · ' + esc(a.memo) : ''}</p></div>
+        </li>`).join('')}</ul>` : '<p class="sub" style="margin-top:8px">등록된 자동이체가 없습니다. + 추가로 항목명·출금일·금액을 적어 주세요.</p>';
     } else if (mode === 'health'){
       body = S.family.length === 0
-        ? stateBox('none', { sub: '건강 기록은 가족 구성원에 연결됩니다. 먼저 가족을 등록해 주세요.', need: '개인 > 가족 구성원' })
+        ? stateBox('none', { sub: '건강 기록은 가족 구성원에 연결됩니다. 먼저 가족을 등록해 주세요.', need: '가족 구성원(/secure/personal/family)' }) +
+          '<div class="btnrow"><button class="btn sm" type="button" data-addfamily>가족 구성원 등록</button></div>'
         : (S.items.length ? `<ul class="rows" style="margin-top:8px">${S.items.map(h =>
           `<li class="row" data-edit="${esc(h.id)}" tabindex="0" role="button" aria-label="${esc(h.title)} 수정">
             <div class="who">${esc((familyName(S.family, h.familyId) || h.memberName || '?').slice(0, 1))}</div>
@@ -69,13 +80,16 @@ export async function mount(host, ctx, area, tab){
         </li>`;
       }).join('')}</ul>` : '<p class="sub" style="margin-top:8px">등록된 여행이 없습니다.</p>';
     }
-    const sub = mode === 'family' ? `${S.items.length}명` : mode === 'health' ? `${S.items.length}건 · 가족 ${S.family.length}명` : `${S.items.length}건`;
+    const sub = mode === 'autopay'
+      ? `${S.items.length}건 · 월 합계 ${autopayMonthlyTotal(S.items).toLocaleString('ko-KR')}원`
+      : mode === 'family' ? `${S.items.length}명` : mode === 'health' ? `${S.items.length}건 · 가족 ${S.family.length}명` : `${S.items.length}건`;
     host.innerHTML = `<div class="card">
       <div class="hd"><div><h3>${esc(title)}</h3><p class="sub">${esc(sub)} · 비공개 저장(/secure)</p></div>
         <div class="hdacts">${addBtn}</div></div>
       ${body}
     </div>`;
     host.querySelector('[data-add]')?.addEventListener('click', () => edit(null));
+    host.querySelector('[data-addfamily]')?.addEventListener('click', () => editFamily(null));
     host.querySelectorAll('[data-edit]').forEach(el => {
       const open = () => edit(S.items.find(x => x.id === el.dataset.edit));
       el.addEventListener('click', open);
@@ -99,10 +113,43 @@ export async function mount(host, ctx, area, tab){
   }
 
   function edit(rec){
+    if (mode === 'autopay') return editAutopay(rec);
     if (mode === 'family') return editFamily(rec);
     if (mode === 'health') return editHealth(rec);
     if (mode === 'schedule') return editSchedule(rec);
     return editTravel(rec);
+  }
+
+  /* 자동이체 — 매월 같은 날 빠져나가는 고정 지출. 금액은 원 단위 그대로 저장한다. */
+  function editAutopay(a){
+    openSheet({
+      title: a ? '자동이체 수정' : '자동이체 추가',
+      sub: '항목명과 출금일만 있으면 저장됩니다. 금액·계좌는 선택.',
+      fields: [
+        { name: 'name', label: '항목명', required: true, value: a && a.name, placeholder: '예: 넷플릭스, 통신비, 보험료' },
+        { name: 'day', label: '출금일(매월 N일)', type: 'number', min: '1', max: '31', step: '1', required: true, value: a ? (a.day || '') : '' },
+        { name: 'amount', label: '금액(원, 선택)', type: 'number', min: '0', step: '1000', value: a && a.amount ? a.amount : '' },
+        { name: 'account', label: '계좌(선택)', type: 'text', value: a && a.account, placeholder: '예: 토스뱅크 체크카드' },
+        { name: 'memo', label: '메모(선택)', type: 'text', value: a && a.memo, wide: true }
+      ],
+      dangerLabel: a ? '삭제' : '',
+      onSubmit: async v => {
+        const next = normAutopay({ ...v, id: a ? a.id : newKey('ap'), at: a ? a.at : Date.now() }, a ? a.id : null);
+        const errs = validateAutopay(next || {});
+        if (errs.length) return errs;
+        if (autopayDuplicate(S.items, next)) return ['같은 항목명·출금일·계좌의 자동이체가 이미 있습니다'];
+        await securePut('personal/autopay/' + next.id, next);
+        invalidate('personal_autopay');
+        ctx.toast(a ? '자동이체를 고쳤습니다' : '자동이체를 추가했습니다');
+        await load();
+      },
+      onDelete: a ? async () => {
+        await secureDelete('personal/autopay/' + a.id);
+        invalidate('personal_autopay');
+        ctx.toast('자동이체를 삭제했습니다');
+        await load();
+      } : null
+    });
   }
 
   function editFamily(f){
@@ -234,6 +281,7 @@ export async function mount(host, ctx, area, tab){
       ]);
       S.family = familyList(fRaw);
       if (mode === 'family') S.items = S.family;
+      else if (mode === 'autopay') S.items = autopayList(itemsRaw);
       else if (mode === 'health') S.items = healthList(itemsRaw);
       else if (mode === 'schedule') S.items = personalScheduleList(itemsRaw);
       else S.items = travelList(itemsRaw);

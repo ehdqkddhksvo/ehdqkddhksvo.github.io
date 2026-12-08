@@ -1,6 +1,6 @@
 /* ─────────────────────────────────────────────────────────────
-   views/chat.js — 클럽하우스 (회의실 실시간 지시창)
-   · v24 클럽하우스의 대화창을 Issue #8 초경량 구조 위에 다시 세운 화면.
+   views/chat.js — 톡톡 (회의실 실시간 지시창)
+   · v31 클럽하우스 대화창을 v32에서 이름만 '톡톡'으로 바꿨다(기능·동작 동일).
    · 데이터는 기존 /office/messages 한 곳만 쓴다. 최근 20건부터 limitToLast 로 받고
      '이전 대화 더 보기'를 누를 때만 그 앞 구간을 한 번 더 읽는다(상시 전체 구독 없음).
    · 보내기·수정·삭제·확인은 core/office.js 의 기존 전달 경로를 그대로 지난다.
@@ -35,8 +35,8 @@ function timeLabel(at){
 function frame(user){
   return `<section class="club" aria-labelledby="club-title">
     <header class="club-head">
-      <p class="club-kicker">CLUBHOUSE · 회의실</p>
-      <h1 id="club-title">클럽하우스</h1>
+      <p class="club-kicker">TOKTOK · 회의실</p>
+      <h1 id="club-title">톡톡</h1>
       <p class="club-sub">대표님과 비서 ${ONES.length}명이 한 방에서 지시하고 답합니다.</p>
       <ul class="club-members" aria-label="대화 참여자">
         ${MEMBERS_MARKUP}
@@ -70,7 +70,7 @@ function room(){
     <p class="club-status" data-status role="status"></p>
     <div class="club-body">
       <button class="club-older" type="button" data-older hidden>이전 대화 더 보기</button>
-      <div class="club-log" data-log role="log" aria-live="polite" aria-label="클럽하우스 대화" tabindex="0"></div>
+      <div class="club-log" data-log role="log" aria-live="polite" aria-label="톡톡 대화" tabindex="0"></div>
       <p class="club-count" data-count></p>
     </div>
     <form class="club-compose" data-form>
