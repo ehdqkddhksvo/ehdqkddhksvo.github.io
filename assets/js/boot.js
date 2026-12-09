@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────
-   boot.js — 셸·라우터·로그인. (v36 · Issue #8)
+   boot.js — 셸·라우터·로그인. (v37 · Issue #8)
    · 첫 화면은 HTML+CSS+이 파일뿐. 화면 모듈은 import() 로 그때 불러온다.
    · 해시 라우팅: #/ (오늘 브리핑) · #/a/{영역} · #/a/{영역}/{탭}
      안드로이드 뒤로가기·새로고침 복원이 브라우저 기본 동작으로 동작한다.
@@ -12,7 +12,7 @@ import { releaseAll, clearCache, activeCount, activeKeys, stats } from './core/s
 import './core/office.js';
 import { toast } from './ui/toast.js';
 
-const APP_VER = '36';
+const APP_VER = '37';
 const $ = s => document.querySelector(s);
 const state = { user: null, route: null, view: null, sdkError: '', sdkReady: false, lastVer: '' };
 

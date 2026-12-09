@@ -1,7 +1,8 @@
 /* ─────────────────────────────────────────────────────────────
-   data/sources.js — 4개 영역 × 17개 하위 탭의 정의와 데이터 출처.
+   data/sources.js — 4개 영역 × 16개 하위 탭의 정의와 데이터 출처.
    (v32 · 2026-12-08 대표 지시: 자산·신규사업 영역 제거, 개인 > 가족 탭 제거)
    (v36 · 2026-12-08 대표 지시: 개인 > 건강 탭 제거 → 복권 탭)
+   (v37 · 2026-12-09 대표 지시: 개인 > 자동이체 탭 제거 — 저장된 기록은 그대로 둔다)
    ─────────────────────────────────────────────────────────────
    kind:
      linked  — 지금 실제로 읽는 원본이 있다(RTDB /secure · Apps Script)
@@ -64,17 +65,17 @@ export const AREAS = [
   },
   {
     id: 'life', name: '개인', icon: 'life', tone: 'life',
-    summary: '자동이체 · 복권 · 여행',
-    /* '가족' 탭은 2026-12-08 대표 지시로 제거하고 그 자리에 '자동이체'(고정 지출 관리)를 넣었다.
-       같은 날 '건강' 탭도 제거하고 그 자리에 '복권'(회차·번호·당첨여부 기록)을 넣었다.
-       가족 구성원 원본(/secure/personal/family)과 건강 기록 원본(/secure/personal/health)은
-       지우지 않고 내부(LIFE_FAMILY_SOURCE)와 저장 형식(data/personal.js)으로 남긴다.
+    summary: '복권 · 여행',
+    /* '가족' 탭은 2026-12-08 대표 지시로 제거하고 그 자리에 '자동이체'(고정 지출 관리)를 넣었다가,
+       2026-12-09 대표 지시로 '자동이체' 탭도 제거했다(나머지 탭은 그대로).
+       같은 12-08에 '건강' 탭도 제거하고 그 자리에 '복권'(회차·번호·당첨여부 기록)을 넣었다.
+       가족 구성원 원본(/secure/personal/family) · 건강 기록 원본(/secure/personal/health) ·
+       자동이체 기록 원본(/secure/personal/autopay)은 지우지 않고 내부(LIFE_FAMILY_SOURCE)와
+       저장 형식(data/personal.js)으로 남긴다 — 화면 탭만 없앤다.
        주제어 '가족'·'건강'은 탭 이름이 아니라 업무 매칭용 낱말이라 유지한다(가족 여행·건강검진 업무). */
     owners: ['코코볼'],
-    keywords: ['자동이체', '출금', '고정지출', '구독', '복권', '로또', '당첨', '여행', '가족', '건강', '일정', '오사카', '만다라트', '로드맵', '비발디', '생활', '복약', '약국', '병원'],
+    keywords: ['복권', '로또', '당첨', '여행', '가족', '건강', '일정', '오사카', '만다라트', '로드맵', '비발디', '생활', '복약', '약국', '병원'],
     tabs: [
-      { id: 'autopay', name: '자동이체', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
-        need: '항목명·출금일·금액·계좌(/secure/personal/autopay)' },
       { id: 'lottery', name: '복권', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
         need: '회차·번호 6개·보너스·당첨여부(/secure/personal/lottery)' },
       { id: 'travel', name: '여행', kind: 'linked', src: 'rtdb', provider: 'personal', module: 'personal',
@@ -123,6 +124,14 @@ export const LIFE_HEALTH_SOURCE = {
   note: '화면 탭 제외 · 원본 기록 유지'
 };
 
+/* 자동이체 기록 원본 — v37(2026-12-09 대표 지시)으로 화면 탭을 없앴지만
+   이미 저장된 기록(/secure/personal/autopay)은 지우지 않는다. 저장 형식은 data/personal.js 에 남긴다. */
+export const LIFE_AUTOPAY_SOURCE = {
+  id: 'autopay', name: '자동이체', src: 'rtdb', path: 'secure/personal/autopay',
+  need: '자동이체 기록(/secure/personal/autopay) — 항목명·출금일·금액·계좌',
+  note: '화면 탭 제외 · 원본 기록 유지'
+};
+
 /* 자산·신규사업 영역은 2026-12-08 대표 지시로 화면에서 제거했다(홈 카드·네비게이션·라우팅·하위 탭).
    어떤 시트·탭이 필요한지(원본 계약)는 지우지 않고 여기에 내부 기록으로 남긴다.
    AREAS 에는 넣지 않는다 → 화면·라우팅·관련 업무에 노출되지 않는다. */
@@ -147,7 +156,7 @@ export const RETIRED_AREA_SOURCES = [
   }
 ];
 
-export const TAB_TOTAL = AREAS.reduce((n, a) => n + a.tabs.length, 0);   /* 17 */
+export const TAB_TOTAL = AREAS.reduce((n, a) => n + a.tabs.length, 0);   /* 16 */
 
 export function areaOf(id){ return AREAS.find(a => a.id === id) || null; }
 export function tabOf(areaId, tabId){

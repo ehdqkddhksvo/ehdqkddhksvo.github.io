@@ -288,7 +288,7 @@ async function mountBlog(el, area, tab, ui, ctx){
   }
   panel.innerHTML = `<div class="card"><p class="sub">원고 목록을 불러오는 중…</p></div>`;
   try {
-    const mod = await import('../../blog-prep-view.js?v=36');
+    const mod = await import('../../blog-prep-view.js?v=37');
     const host = document.createElement('div');
     host.className = 'bp-host';
     panel.innerHTML = '';

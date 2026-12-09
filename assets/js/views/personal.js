@@ -1,9 +1,12 @@
 /* ─────────────────────────────────────────────────────────────
-   views/personal.js — 개인 > 자동이체 · 복권 · 일정 · 여행 (+ 2027 만다라트는 별도 모듈)
+   views/personal.js — 개인 > 복권 · 일정 · 여행 (+ 2027 만다라트는 별도 모듈)
    ─────────────────────────────────────────────────────────────
    · 각 탭 제목 오른쪽 작은 '+ 추가'(터치 44px). 기존 항목을 누르면 수정·삭제.
    · v32: '가족' 탭 → '자동이체'. v36(2026-12-08 대표 지시): '건강' 탭 → '복권'.
-     복권은 회차·번호 6개·보너스·당첨여부를 사용자가 적은 값만 보여 주고,
+     v37(2026-12-09 대표 지시): '자동이체' 탭 제거 — 화면·저장 호출을 지우고,
+     이미 저장된 /secure/personal/autopay 기록은 그대로 둔다(삭제를 보내지 않는다).
+     기본 탭은 복권이다.
+   · 복권은 회차·번호 6개·보너스·당첨여부를 사용자가 적은 값만 보여 주고,
      당첨 결과를 앱이 계산·추측해 채우지 않는다.
    · 가족 ID로 일정·여행을 연결한다. 가족 구성원 원본(/secure/personal/family)은
      탭으로 열지 않는다.
@@ -18,17 +21,17 @@ import {
   RELATIONS, familyList, normFamily, validateFamily, familyDuplicate, familyNames,
   personalScheduleList, normPersonalSchedule, validatePersonalSchedule, scheduleDuplicate,
   travelList, normTravel, validateTravel, travelDuplicate, travelDays, newKey, pruneFamilyLinks,
-  autopayList, normAutopay, validateAutopay, autopayDuplicate, autopayMonthlyTotal,
   LOTTERY_PRIZES, LOTTERY_WIN_PRIZES, parseLotteryNumbers, lotteryText, lotteryList, normLottery,
   validateLottery, lotteryDuplicate, lotterySummary
 } from '../data/personal.js';
 
-const TITLE = { autopay: '자동이체', family: '가족 구성원', lottery: '복권', schedule: '일정', travel: '여행' };
-const PATH = { autopay: 'autopay', family: 'family', lottery: 'lottery', schedule: 'schedule', travel: 'travel' };
+const TITLE = { family: '가족 구성원', lottery: '복권', schedule: '일정', travel: '여행' };
+const PATH = { family: 'family', lottery: 'lottery', schedule: 'schedule', travel: 'travel' };
 
 export async function mount(host, ctx, area, tab){
-  /* v32: '가족' 탭 제거 · '자동이체' 탭 추가 — 기본 탭은 자동이체. (구 라우트 #/a/life/family → area.js가 기본 탭 폴백) */
-  const mode = tab && TITLE[tab.id] ? tab.id : 'autopay';
+  /* v32: '가족' 탭 제거 · v36: '건강' → '복권' · v37: '자동이체' 탭 제거 — 기본 탭은 복권.
+     (구 라우트 #/a/life/autopay · #/a/life/family → area.js가 기본 탭 폴백) */
+  const mode = tab && TITLE[tab.id] ? tab.id : 'lottery';
   const S = { loading: true, err: '', family: [], items: [] };
   host.innerHTML = '';
   if (!ctx.user){ host.innerHTML = stateBox('denied', { sub: '로그인하면 개인 기록이 열립니다.' }); return { destroy(){} }; }
@@ -49,13 +52,6 @@ export async function mount(host, ctx, area, tab){
             <p>${f.birth ? '생일 ' + esc(f.birth) : '생년월일 미기록'}${f.anniversary ? ' · 기념일 ' + esc(f.anniversary) : ''}${f.phone ? ' · ' + esc(f.phone) : ''}${f.memo ? ' · ' + esc(f.memo) : ''}</p></div>
           <div class="side">${ageOf(f.birth)}</div>
         </li>`).join('')}</ul>` : `<p class="sub" style="margin-top:8px">등록된 가족이 없습니다. + 추가로 이름·관계를 적어 주세요.</p>`;
-    } else if (mode === 'autopay'){
-      body = S.items.length ? `<ul class="rows" style="margin-top:8px">${S.items.map(a =>
-        `<li class="row" data-edit="${esc(a.id)}" tabindex="0" role="button" aria-label="${esc(a.name)} 수정">
-          <div class="who">${a.day ? esc(String(a.day)) + '일' : '·'}</div>
-          <div class="body"><b>${esc(a.name)}</b>
-            <p>매월 ${a.day ? esc(String(a.day)) + '일' : '출금일 미기록'}${a.amount ? ' · ' + esc(a.amount.toLocaleString('ko-KR')) + '원' : ' · 금액 미기록'}${a.account ? ' · ' + esc(a.account) : ''}${a.memo ? ' · ' + esc(a.memo) : ''}</p></div>
-        </li>`).join('')}</ul>` : '<p class="sub" style="margin-top:8px">등록된 자동이체가 없습니다. + 추가로 항목명·출금일·금액을 적어 주세요.</p>';
     } else if (mode === 'lottery'){
       const ls = lotterySummary(S.items);
       body = S.items.length ? `<ul class="rows" style="margin-top:8px">${S.items.map(l =>
@@ -85,9 +81,7 @@ export async function mount(host, ctx, area, tab){
         </li>`;
       }).join('')}</ul>` : '<p class="sub" style="margin-top:8px">등록된 여행이 없습니다.</p>';
     }
-    const sub = mode === 'autopay'
-      ? `${S.items.length}건 · 월 합계 ${autopayMonthlyTotal(S.items).toLocaleString('ko-KR')}원`
-      : mode === 'family' ? `${S.items.length}명`
+    const sub = mode === 'family' ? `${S.items.length}명`
       : mode === 'lottery' ? `${S.items.length}건 · 당첨 ${lotterySummary(S.items).win}건 · 미확인 ${lotterySummary(S.items).unchecked}건`
       : `${S.items.length}건`;
     host.innerHTML = `<div class="card">
@@ -125,43 +119,10 @@ export async function mount(host, ctx, area, tab){
     return 'doing';   /* 미추첨·미확인 — 결과를 앱이 채우지 않는다 */
   }
   function edit(rec){
-    if (mode === 'autopay') return editAutopay(rec);
     if (mode === 'family') return editFamily(rec);
     if (mode === 'lottery') return editLottery(rec);
     if (mode === 'schedule') return editSchedule(rec);
     return editTravel(rec);
-  }
-
-  /* 자동이체 — 매월 같은 날 빠져나가는 고정 지출. 금액은 원 단위 그대로 저장한다. */
-  function editAutopay(a){
-    openSheet({
-      title: a ? '자동이체 수정' : '자동이체 추가',
-      sub: '항목명과 출금일만 있으면 저장됩니다. 금액·계좌는 선택.',
-      fields: [
-        { name: 'name', label: '항목명', required: true, value: a && a.name, placeholder: '예: 넷플릭스, 통신비, 보험료' },
-        { name: 'day', label: '출금일(매월 N일)', type: 'number', min: '1', max: '31', step: '1', required: true, value: a ? (a.day || '') : '' },
-        { name: 'amount', label: '금액(원, 선택)', type: 'number', min: '0', step: '1000', value: a && a.amount ? a.amount : '' },
-        { name: 'account', label: '계좌(선택)', type: 'text', value: a && a.account, placeholder: '예: 토스뱅크 체크카드' },
-        { name: 'memo', label: '메모(선택)', type: 'text', value: a && a.memo, wide: true }
-      ],
-      dangerLabel: a ? '삭제' : '',
-      onSubmit: async v => {
-        const next = normAutopay({ ...v, id: a ? a.id : newKey('ap'), at: a ? a.at : Date.now() }, a ? a.id : null);
-        const errs = validateAutopay(next || {});
-        if (errs.length) return errs;
-        if (autopayDuplicate(S.items, next)) return ['같은 항목명·출금일·계좌의 자동이체가 이미 있습니다'];
-        await securePut('personal/autopay/' + next.id, next);
-        invalidate('personal_autopay');
-        ctx.toast(a ? '자동이체를 고쳤습니다' : '자동이체를 추가했습니다');
-        await load();
-      },
-      onDelete: a ? async () => {
-        await secureDelete('personal/autopay/' + a.id);
-        invalidate('personal_autopay');
-        ctx.toast('자동이체를 삭제했습니다');
-        await load();
-      } : null
-    });
   }
 
   function editFamily(f){
@@ -297,7 +258,6 @@ export async function mount(host, ctx, area, tab){
       ]);
       S.family = familyList(fRaw);
       if (mode === 'family') S.items = S.family;
-      else if (mode === 'autopay') S.items = autopayList(itemsRaw);
       else if (mode === 'lottery') S.items = lotteryList(itemsRaw);
       else if (mode === 'schedule') S.items = personalScheduleList(itemsRaw);
       else S.items = travelList(itemsRaw);
