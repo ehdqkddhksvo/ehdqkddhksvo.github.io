@@ -48,7 +48,7 @@ export function hasMention(text, name){ return parseMentions(text).includes(name
 export const CEO_NAME = '대표님';
 export const CHAT_TARGETS = Object.freeze({
   popo: '포포', shushu: '슈슈', shudi: '슈디', piti: '피티',
-  pepe: '페페', cocoball: '코코볼', dot: '닷', gungdi: '궁디'
+  pepe: '페페', cocoball: '코코볼', dot: '닷'
 });
 
 export function chatReceipts(message){
