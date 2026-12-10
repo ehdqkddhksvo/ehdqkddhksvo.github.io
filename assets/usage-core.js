@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────
-   v22 · 7인 사용량 상태 표기 — 순수 로직 (의존성 없음)
+   v22 · 8인 사용량 상태 표기 — 순수 로직 (의존성 없음)
 
    왜 퍼센트를 쓰지 않나
    · 비서별 실제 잔여 사용률은 우리가 조회할 수 없다. 표본 1건·추정 모델을 현재 사용률처럼
@@ -27,9 +27,9 @@ export const RESET_HOUR_KST = 4;          /* 매일 04:00 KST 한도 리셋 */
 export const PING_HOUR_KST = 4;           /* 04:10 가동 확인 핑 */
 export const PING_MINUTE_KST = 10;
 
-export const ROLE_KEY = { 포포: 'popo', 슈슈: 'shushu', 슈디: 'shudi', 피티: 'piti', 페페: 'pepe', 코코볼: 'cocoball', 닷: 'dot' };
+export const ROLE_KEY = { 포포: 'popo', 슈슈: 'shushu', 슈디: 'shudi', 피티: 'piti', 페페: 'pepe', 코코볼: 'cocoball', 닷: 'dot', 말랑이: 'mallangi' };
 export const KEY_ROLE = Object.fromEntries(Object.entries(ROLE_KEY).map(([n, k]) => [k, n]));
-export const ROLES = ['포포', '슈슈', '슈디', '피티', '페페', '코코볼', '닷'];
+export const ROLES = ['포포', '슈슈', '슈디', '피티', '페페', '코코볼', '닷', '말랑이'];
 
 const KST_MS = 9 * 3600 * 1000;
 
@@ -121,7 +121,7 @@ export function limitEvidence(limits = {}, name = '', handover = null) {
 
 /* 그 비서의 사용량 상태 1건.
    @param {object} o
-     key        역할 키(popo…dot) 또는 이름
+     key        역할 키(popo…mallangi) 또는 이름
      name       이름(없으면 key 로 해석)
      usage      /office/usage  {status, consent, ping}
      limits     /office/limits

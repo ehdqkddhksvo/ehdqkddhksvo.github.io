@@ -1,6 +1,6 @@
 /* ─────────────────────────────────────────────────────────────
    ISSUE #6 · 피티 ↔ 톡톡(구 클럽하우스)·닷 1:1 직접 협업 / 능동형 배정 /
-   7인 공통 5분 무응답 자동 대체 / 닷 하루 1주제 — 순수 로직
+   8인 공통 5분 무응답 자동 대체 / 닷 하루 1주제 — 순수 로직
 
    이 파일은 **의존성이 없다**(브라우저·Node 양쪽에서 그대로 import).
    · 브라우저: public/assets/collab.js 가 화면 렌더에 쓴다.
@@ -12,8 +12,10 @@
    7430684639 · 7430725984 · 7430736213 · 7430847892)의 규칙을 코드로 옮긴 것.
    ───────────────────────────────────────────────────────────── */
 
-/* ── 7인 명단 (순서 = 비서실 번호) ── */
-export const ROLES = ['포포', '슈슈', '슈디', '피티', '페페', '코코볼', '닷'];
+/* ── 8인 명단 (순서 = 비서실 번호) ──
+   v40(2026-12-10 대표 지시) — 8번째로 말랑이가 합류했다. 담당은 아직 정해지지 않아
+   CAPABILITY(업무 유형별 적임자)에는 넣지 않는다. 지정(@말랑이)은 그대로 존중한다. */
+export const ROLES = ['포포', '슈슈', '슈디', '피티', '페페', '코코볼', '닷', '말랑이'];
 
 const ALIAS = {
   popo: '포포', 포포: '포포', 수석: '포포',
@@ -23,6 +25,7 @@ const ALIAS = {
   pepe: '페페', 페페: '페페',
   cocoball: '코코볼', 코코볼: '코코볼',
   dot: '닷', 닷: '닷',
+  mallangi: '말랑이', 말랑이: '말랑이',
   전체: '전체', 모두: '전체', all: '전체'
 };
 
@@ -107,7 +110,8 @@ export const CHANNEL = {
   피티: { channel: 'ChatGPT 채팅(대표가 열 때) · GitHub 커넥터', autoWake: 'impossible', note: 'ChatGPT는 스케줄 실행이 없다 — 대표가 채팅을 열 때만 동작' },
   페페: { channel: '톡톡 회의실', autoWake: 'indirect', note: '' },
   코코볼: { channel: '톡톡 회의실', autoWake: 'indirect', note: '' },
-  닷: { channel: '톡톡 회의실 @닷', autoWake: 'unverified', note: '자동 감지·실행·회신 미실증(Issue #5 dispatch.auto=false)' }
+  닷: { channel: '톡톡 회의실 @닷', autoWake: 'unverified', note: '자동 감지·실행·회신 미실증(Issue #5 dispatch.auto=false)' },
+  말랑이: { channel: '톡톡 회의실 @말랑이', autoWake: 'unverified', note: 'v40 신규 합류 — 자동 감지·실행·회신 아직 미확인' }
 };
 
 export function isAutoWake(name) {
@@ -132,7 +136,7 @@ export function isTaskId(v) {
         **실행 업무는 생기지 않아** 접수·인계·집계에서 빠졌다(skipped 처리).
    해결: 후속 댓글마다 담당자별 sub 업무를 만든다. ID 는 댓글 ID + 담당자로 결정되므로
         같은 댓글을 몇 번 처리해도 하나만 생긴다(idempotent). 본문이 같으면 해시로도 막는다. */
-export const ROLE_KEY = { 포포: 'popo', 슈슈: 'shushu', 슈디: 'shudi', 피티: 'piti', 페페: 'pepe', 코코볼: 'cocoball', 닷: 'dot' };
+export const ROLE_KEY = { 포포: 'popo', 슈슈: 'shushu', 슈디: 'shudi', 피티: 'piti', 페페: 'pepe', 코코볼: 'cocoball', 닷: 'dot', 말랑이: 'mallangi' };
 
 /* 본문 해시(FNV-1a 32bit · 의존성 없음) — 댓글 ID 가 달라도 같은 지시문은 중복으로 본다. */
 export function commentHash(text) {
@@ -149,10 +153,10 @@ export function subTaskId({ commentId, owner } = {}) {
   return `sub_${c}_${k}`.slice(0, 120);
 }
 export function isSubTaskId(v) {
-  return /^sub_[0-9A-Za-z_-]{1,40}_(popo|shushu|shudi|piti|pepe|cocoball|dot)$/.test(String(v || ''));
+  return /^sub_[0-9A-Za-z_-]{1,40}_(popo|shushu|shudi|piti|pepe|cocoball|dot|mallangi)$/.test(String(v || ''));
 }
 
-const MENTION_RE = /@\s*(포포|슈슈|슈디|피티|페페|코코볼|닷|dot|popo|shushu|shudi|piti|pepe|cocoball)/gi;
+const MENTION_RE = /@\s*(포포|슈슈|슈디|피티|페페|코코볼|닷|말랑이|dot|mallangi|popo|shushu|shudi|piti|pepe|cocoball)/gi;
 /* 본문에서 @이름을 모두(순서 유지·중복 제거) 뽑는다. */
 export function mentionedOf(text) {
   const out = [];
@@ -387,7 +391,8 @@ export const CAPABILITY = [
   { key: 'analysis', w: 1, re: /(시장\s*조사|전략|분석|키워드|순위|데이터|리서치|경쟁사|수요|수익성|트렌드|발굴|주제|조사)/i, roles: ['닷', '피티', '페페'] },
   { key: 'ops', w: 1, re: /(일정|발행|성과|주간|월간|보고서|리포트|배분|조율|진행\s*관리|우선순위|인계)/i, roles: ['페페', '포포', '코코볼'] },
   { key: 'store', w: 1, re: /(매장|인사|급여|재무|정산|가계|생활|여행|구매|배달|리뷰|직원|근무표|예약)/i, roles: ['코코볼', '페페', '포포'] },
-  /* 전화·외부 실행은 실행지원 업무다 — 일반 매장·생활 업무보다 우선한다(v38: 코코볼·페페). */
+  /* 전화·외부 실행은 실행지원 업무다 — 일반 매장·생활 업무보다 우선한다(v38: 코코볼·페페).
+     v40 말랑이는 담당 미정이라 이 표에 넣지 않는다 — 지정(@말랑이)했을 때만 그 사람이 맡는다. */
   { key: 'call', w: 3, re: /(전화|문의|예약\s*변경|해지|발주|외부\s*연락)/i, roles: [['코코볼', 2], ['페페', 1]] }
 ];
 
