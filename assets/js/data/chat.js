@@ -79,6 +79,22 @@ export function isMine(message, viewer){
   return !!me && authorOf(message) === me;
 }
 export function confirmed(message){ return !!(message && (message.confirmed === true || message.confirmed === 'true')); }
+
+/* v41 — 말풍선 '복사' 가 클립보드에 넣을 본문.
+   화면에 보이는 글자(displayText) 그대로 두고, 줄 끝 공백·앞뒤 빈 줄·CRLF 만 다듬는다.
+   첨부만 있고 글이 없으면 빈 문자열 → 복사 버튼을 그리지 않는다. */
+export function copyText(message){
+  const raw = displayText(message && message.text);
+  if (!raw.trim()) return '';
+  return raw
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(line => line.replace(/[ \t]+$/g, ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+export function canCopy(message){ return copyText(message) !== ''; }
 export function unread(message, viewer){
   if (!message || isSystem(message) || isDeleted(message)) return false;
   if (isMine(message, viewer)) return false;
@@ -100,7 +116,9 @@ export function filterMessages(list, { status = 'all', query = '' } = {}, viewer
     if (status === 'unread' && !unread(row.message, viewer)) return false;
     if (status === 'done' && (isSystem(row.message) || !confirmed(row.message))) return false;
     if (q){
-      const hay = (displayText(row.message.text) + ' ' + authorOf(row.message)).toLowerCase();
+      /* v39 — 첨부 파일 이름으로도 찾을 수 있다. */
+      const names = attachmentList(row.message).map(file => String(file.name || '')).join(' ');
+      const hay = (displayText(row.message.text) + ' ' + authorOf(row.message) + ' ' + names).toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;

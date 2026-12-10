@@ -4,6 +4,9 @@
    · 데이터는 기존 /office/messages 한 곳만 쓴다. 최근 20건부터 limitToLast 로 받고
      '이전 대화 더 보기'를 누를 때만 그 앞 구간을 한 번 더 읽는다(상시 전체 구독 없음).
    · 보내기·수정·삭제·확인은 core/office.js 의 기존 전달 경로를 그대로 지난다.
+   · v39 — 사진·파일 첨부: 📎 파일 선택 · 끌어다 놓기 · 복사붙여넣기(Ctrl+V) 세 경로 모두
+     입력창 위 미리보기 칩에 모았다가 글이나 첨부만으로 보낸다(core/chat-attach.js).
+   · v41 — 말풍선마다 '복사' 버튼(본문을 클립보드로 · 잠시 '복사됨' 표시). 보내기·수정·삭제 경로는 그대로다.
    · 로그인 전에는 방 소개와 멤버만 보여 주고 대화 내용은 열지 않는다.
    ───────────────────────────────────────────────────────────── */
 import { db, OFFICE_ROOT } from '../core/fb.js';
@@ -11,8 +14,12 @@ import { CHAT_TARGETS, chatReceipts, sendChatMessage, patchMessage, deleteMessag
 import {
   CEO, ONES, authorOf, faceOf, isSystem, isDeleted, messageAt, messageList,
   attachmentList, isImage, fileSize, isMine, confirmed, unread, counts, filterMessages,
-  grouped, quoteOf, mentionParts, displayText
+  grouped, quoteOf, mentionParts, displayText, copyText
 } from '../data/chat.js';
+import {
+  ACCEPT_ATTR, MAX_TOTAL_BYTES, prepareAttachment, checkAddable, fileError, clipboardFiles,
+  dragHasFiles, pastedName, attachSummary, humanSize, totalBytes, cleanName
+} from '../core/chat-attach.js';
 
 const PAGE_SIZE = 20;
 const CEO_EMAIL = 'ehdqkddhksvo@gmail.com';
@@ -76,11 +83,18 @@ function room(){
     <form class="club-compose" data-form>
       <div class="club-call" data-chips aria-label="호출 대상"></div>
       <div class="club-reply" data-reply hidden><span></span><button type="button" data-uncancel>취소</button></div>
+      <div class="club-drop" data-drop hidden>여기에 놓으면 사진·파일이 첨부됩니다</div>
+      <div class="club-attach" data-attach hidden aria-label="첨부 미리보기"></div>
       <div class="club-row">
-        <textarea rows="1" maxlength="8000" data-text placeholder="메시지를 남기세요" aria-label="메시지" required></textarea>
+        <button class="club-add" type="button" data-file aria-label="사진·파일 첨부"
+          title="사진·파일 첨부 · 사진 자동 축소 · 파일 2MB · 합계 3MB · 6개까지">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 11.8 19.7a5 5 0 0 1-7.1-7.1l8.2-8.2a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/></svg>
+        </button>
+        <textarea rows="1" maxlength="8000" data-text placeholder="메시지를 남기세요" aria-label="메시지"></textarea>
         <button class="btn primary" type="submit" disabled>보내기</button>
       </div>
-      <p class="club-hint">Enter 전송 · Shift+Enter 줄바꿈 · 부르지 않으면 @전체로 전달됩니다.</p>
+      <input type="file" data-input multiple hidden accept="${ACCEPT_ATTR}">
+      <p class="club-hint">Enter 전송 · Shift+Enter 줄바꿈 · 📎 또는 끌어다 놓기·붙여넣기(Ctrl+V)로 사진·파일 · 사진은 자동 축소, 파일 1개 2MB·합계 3MB·6개까지 · 부르지 않으면 @전체로 전달됩니다.</p>
     </form>
   </div>`;
 }
@@ -111,6 +125,11 @@ export function mount(el, ctx){
     send: el.querySelector('[data-form] button[type="submit"]'),
     chips: el.querySelector('[data-chips]'),
     reply: el.querySelector('[data-reply]'),
+    attach: el.querySelector('[data-attach]'),
+    fileBtn: el.querySelector('[data-file]'),
+    input: el.querySelector('[data-input]'),
+    drop: el.querySelector('[data-drop]'),
+    compose: el.querySelector('.club-compose'),
     filters: [...el.querySelectorAll('[data-st]')],
     search: el.querySelector('[data-q]')
   };
@@ -132,8 +151,12 @@ export function mount(el, ctx){
   let reply = null;
   let editing = null;
   let statusTimer = 0;
+  let pending = [];          /* 전송 전 미리보기 — [{ id, name, type, size, dataUrl, w, h }] */
+  let preparing = 0;         /* 읽는 중인 파일 수 */
+  let attachSeq = 0;
+  let dragDepth = 0;
 
-  ctx.setDirty?.(() => !!ui.text.value.trim() || !!editing);
+  ctx.setDirty?.(() => !!ui.text.value.trim() || !!editing || pending.length > 0 || preparing > 0);
 
   const database = db();
   const ordered = database.ref(OFFICE_ROOT + '/messages').orderByChild('at');
@@ -146,7 +169,8 @@ export function mount(el, ctx){
     if (text && !sticky) statusTimer = setTimeout(() => { if (alive && !sending) ui.status.textContent = ''; }, 2600);
   }
   function syncSend(){
-    ui.send.disabled = sending || !connected || !ready || !ui.text.value.trim();
+    ui.send.disabled = sending || !connected || !ready || preparing > 0 ||
+      (!ui.text.value.trim() && !pending.length);
     ui.text.style.height = 'auto';
     ui.text.style.height = Math.min(140, Math.max(38, ui.text.scrollHeight)) + 'px';
   }
@@ -167,6 +191,121 @@ export function mount(el, ctx){
     ui.text.setRangeText(`${prefix}@${name} `, start, end, 'end');
     ui.text.focus();
     syncSend();
+  }
+
+  /* ── 첨부 (v39) ────────────────────────────────────────────
+     📎 파일 선택 · 끌어다 놓기 · Ctrl+V 붙여넣기가 모두 addFiles() 로 모인다.
+     여기서는 바로 보내지 않고 칩으로 모아 두었다가 글과 함께 또는 단독으로 보낸다. */
+  function readyFiles(){ return pending.filter(item => item.status !== 'loading'); }
+
+  function attachChip(item){
+    const chip = document.createElement('div');
+    chip.className = 'club-attchip' + (item.status === 'loading' ? ' loading' : '');
+    chip.dataset.att = item.id;
+    if (item.status === 'loading'){
+      const name = document.createElement('span');
+      name.className = 'an';
+      name.textContent = `${item.name} · 읽는 중…`;
+      chip.append(name);
+      return chip;
+    }
+    if (isImage(item)){
+      const img = document.createElement('img');
+      img.src = item.dataUrl;
+      img.alt = item.name;
+      chip.append(img);
+    } else {
+      const icon = document.createElement('span');
+      icon.className = 'ai';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = '📄';
+      chip.append(icon);
+    }
+    const body = document.createElement('span');
+    body.className = 'ab';
+    const name = document.createElement('span');
+    name.className = 'an';
+    name.textContent = item.name;
+    const size = document.createElement('span');
+    size.className = 'as';
+    size.textContent = fileSize(item.size);
+    body.append(name, size);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'ax';
+    remove.dataset.remove = item.id;
+    remove.setAttribute('aria-label', item.name + ' 첨부 빼기');
+    remove.textContent = '×';
+    chip.append(body, remove);
+    return chip;
+  }
+
+  function renderPending(){
+    ui.attach.hidden = !pending.length;
+    ui.attach.replaceChildren();
+    for (const item of pending) ui.attach.append(attachChip(item));
+    if (pending.length){
+      const note = document.createElement('span');
+      note.className = 'club-attnote';
+      const parts = [];
+      if (readyFiles().length) parts.push(attachSummary(readyFiles()));
+      if (preparing) parts.push(`준비 중 ${preparing}`);
+      note.textContent = parts.join(' · ');
+      ui.attach.append(note);
+    }
+    syncSend();
+  }
+
+  function removePending(id){
+    pending = pending.filter(item => item.id !== id);
+    renderPending();
+  }
+
+  async function addFiles(files, { pasted = false } = {}){
+    const list = [...(files || [])].filter(Boolean);
+    if (!list.length) return;
+    try {
+      checkAddable(list, readyFiles());
+    } catch (e) {
+      say(e.message, true);
+      return;
+    }
+    const errors = [];
+    for (const file of list){
+      const problem = fileError(file);
+      if (problem){ errors.push(problem); continue; }
+      const id = 'a' + (++attachSeq);
+      const label = pasted ? pastedName(Date.now(), file.type) : cleanName(file.name) || pastedName(Date.now(), file.type);
+      pending.push({ id, name: label, size: file.size || 0, type: file.type || '', status: 'loading' });
+      preparing += 1;
+      renderPending();
+      try {
+        const record = await prepareAttachment(file, { name: label });
+        if (!alive) return;
+        const at = pending.findIndex(item => item.id === id);
+        if (at < 0) continue;
+        Object.assign(pending[at], record, { id, status: 'ready' });
+        if (totalBytes(readyFiles()) > MAX_TOTAL_BYTES){
+          pending = pending.filter(item => item.id !== id);
+          errors.push(`${record.name} · 첨부 합계는 한 메시지 ${humanSize(MAX_TOTAL_BYTES)}까지입니다.`);
+        }
+      } catch (e) {
+        if (!alive) return;
+        pending = pending.filter(item => item.id !== id);
+        errors.push(e.message || '첨부를 준비하지 못했습니다.');
+      } finally {
+        preparing = Math.max(0, preparing - 1);
+        if (alive) renderPending();
+      }
+    }
+    if (errors.length){
+      say(errors[0] + (errors.length > 1 ? ` 외 ${errors.length - 1}건` : ''), true);
+    }
+  }
+
+  function setDrag(on){
+    ui.drop.hidden = !on;
+    ui.compose.classList.toggle('dragging', on);
   }
 
   function imageLink(file){
@@ -328,6 +467,7 @@ export function mount(el, ctx){
       const acts = document.createElement('span');
       acts.className = 'cacts';
       acts.append(action('답글', () => startReply(row)));
+      if (copyText(message)) acts.append(copyAction(row));
       if (mine && !sys){
         acts.append(action('수정', () => { editing = row.key; draw(); }));
         acts.append(action('삭제', () => remove(row)));
@@ -354,6 +494,58 @@ export function mount(el, ctx){
     button.textContent = label;
     button.addEventListener('click', run);
     return button;
+  }
+
+  /* v41 — 말풍선 본문을 클립보드로. 성공하면 라벨을 잠시 '복사됨'으로 바꿔 바로 알린다.
+     한 번 누른 뒤 화면이 다시 그려져도 라벨은 되돌린다(타이머는 버튼마다 따로 둔다). */
+  function copyAction(row){
+    let timer = 0;
+    const button = action('복사', async () => {
+      const text = copyText(row.message);
+      if (!text) return;
+      const done = await writeClipboard(text);
+      button.textContent = done ? '복사됨' : '복사 실패';
+      button.classList.toggle('ok', done);
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        button.textContent = '복사';
+        button.classList.remove('ok');
+      }, 1600);
+      if (done) say('메시지를 복사했습니다');
+      else say('복사하지 못했습니다 · 본문을 길게 눌러 직접 복사해 주세요', true);
+    });
+    button.dataset.act = 'copy';
+    button.title = '이 메시지 본문 복사';
+    button.setAttribute('aria-label', '이 메시지 본문 복사');
+    return button;
+  }
+
+  /* https·localhost 는 navigator.clipboard, 그 밖(구형·비보안)은 textarea + execCommand 로 넘어간다. */
+  async function writeClipboard(text){
+    try {
+      if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText){
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* 권한·정책으로 막히면 폴백 */ }
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.setAttribute('aria-hidden', 'true');
+      area.style.position = 'fixed';
+      area.style.top = '0';
+      area.style.left = '-9999px';
+      area.style.opacity = '0';
+      document.body.append(area);
+      area.select();
+      area.setSelectionRange(0, area.value.length);
+      const copied = document.execCommand('copy');
+      area.remove();
+      return copied === true;
+    } catch (e) {
+      return false;
+    }
   }
 
   function editForm(row){
@@ -528,6 +720,49 @@ export function mount(el, ctx){
   });
   ui.reply.querySelector('[data-uncancel]').addEventListener('click', cancelReply);
 
+  /* 📎 파일 선택 */
+  ui.fileBtn.addEventListener('click', () => ui.input.click());
+  ui.input.addEventListener('change', () => {
+    const files = [...ui.input.files];
+    ui.input.value = '';
+    addFiles(files);
+  });
+  ui.attach.addEventListener('click', event => {
+    const button = event.target.closest('[data-remove]');
+    if (button) removePending(button.dataset.remove);
+  });
+  /* Ctrl+V / Cmd+V — 클립보드에 파일(스크린샷 포함)이 있을 때만 가로쓴다. 글자는 그대로. */
+  el.addEventListener('paste', event => {
+    const files = clipboardFiles(event.clipboardData);
+    if (!files.length) return;
+    event.preventDefault();
+    addFiles(files, { pasted: true });
+  });
+  /* 끌어다 놓기 — 톡톡 패널 어디에 놓아도 된다. */
+  el.addEventListener('dragenter', event => {
+    if (!dragHasFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    dragDepth += 1;
+    setDrag(true);
+  });
+  el.addEventListener('dragover', event => {
+    if (!dragHasFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  });
+  el.addEventListener('dragleave', () => {
+    if (!dragDepth) return;
+    dragDepth -= 1;
+    if (!dragDepth) setDrag(false);
+  });
+  el.addEventListener('drop', event => {
+    if (!dragHasFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    dragDepth = 0;
+    setDrag(false);
+    addFiles([...(event.dataTransfer.files || [])]);
+  });
+
   ui.text.addEventListener('input', syncSend);
   ui.text.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -539,21 +774,24 @@ export function mount(el, ctx){
   ui.form.addEventListener('submit', async event => {
     event.preventDefault();
     const text = ui.text.value.trim();
-    if (sending || !text) return;
+    const files = readyFiles().map(({ id, status, ...rest }) => rest);
+    if (sending || preparing || (!text && !files.length)) return;
     if (!connected){ say('연결을 기다리는 중…', true); return; }
     sending = true;
     const quoted = reply;
     syncSend();
-    say('보내는 중…', true);
+    say(files.length ? '사진·파일을 보내는 중…' : '보내는 중…', true);
     try {
-      await sendChatMessage(viewer, text, quoted);
+      await sendChatMessage(viewer, text, quoted, files);
       if (!alive) return;
       if (ui.text.value.trim() === text) ui.text.value = '';
       if (reply === quoted) cancelReply();
-      say('보냈습니다');
+      pending = [];
+      renderPending();
+      say(files.length ? '사진·파일을 보냈습니다' : '보냈습니다');
       ui.log.scrollTop = ui.log.scrollHeight;
     } catch (e){
-      if (alive) say('메시지를 보내지 못했습니다 · 다시 시도해 주세요', true);
+      if (alive) say('보내지 못했습니다 · ' + String((e && e.message) || '다시 시도해 주세요'), true);
     } finally {
       sending = false;
       if (alive) syncSend();
@@ -563,6 +801,8 @@ export function mount(el, ctx){
   return {
     destroy(){
       alive = false;
+      pending = [];
+      dragDepth = 0;
       clearTimeout(statusTimer);
       clearTimeout(searchTimer);
       try { live.off('value', onMessages); } catch (e) { /* */ }

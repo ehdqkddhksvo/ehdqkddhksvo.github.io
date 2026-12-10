@@ -710,6 +710,7 @@ html[data-theme="dark"] .mention{color:#8FD3B6;background:rgba(143,211,182,.14)}
 .cact{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;
   padding:2px 8px;font:700 10px/1.5 var(--font);min-height:24px}
 .cact:active{transform:scale(.97)}
+.cact.ok{border-color:var(--ok);color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--card))}
 .ctag{font-size:9.5px;font-weight:800;padding:1px 5px;border-radius:5px;background:var(--ivory-200);color:var(--muted)}
 .ctag.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
 .creceipt{font-size:10.5px;color:var(--muted)}
@@ -744,6 +745,30 @@ html[data-theme="dark"] .mention{color:#8FD3B6;background:rgba(143,211,182,.14)}
 .club-reply span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .club-reply button{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;
   padding:3px 9px;font:700 10.5px/1.4 var(--font);flex:none}
+/* v39 — 사진·파일 첨부: 📎 버튼 · 미리보기 칩 · 끌어다 놓기 안내 */
+.club-add{flex:none;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;
+  border-radius:12px;border:1px solid var(--line);background:var(--ivory-100);color:var(--muted);cursor:pointer}
+.club-add:hover{color:var(--text);border-color:var(--dg-500)}
+.club-add:active{transform:scale(.96)}
+.club-add svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.club-attach{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.club-attchip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 5px 4px 6px;border-radius:10px;
+  border:1px solid var(--line);background:var(--ivory-100);font-size:11px;color:var(--text)}
+.club-attchip.loading{color:var(--muted);font-style:italic}
+.club-attchip img{width:32px;height:32px;object-fit:cover;border-radius:7px;border:1px solid var(--line);flex:none}
+.club-attchip .ai{flex:none;font-size:15px;line-height:1}
+.club-attchip .ab{display:grid;min-width:0;gap:1px}
+.club-attchip .an{max-width:min(46vw,190px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.club-attchip .as{font-size:10px;color:var(--faint)}
+.club-attchip .ax{flex:none;width:22px;height:22px;border-radius:999px;border:1px solid var(--line);background:var(--card);
+  color:var(--muted);font:700 13px/1 var(--font);cursor:pointer}
+.club-attchip .ax:active{transform:scale(.94)}
+.club-attnote{flex:0 0 100%;font-size:10px;color:var(--faint)}
+.club-drop{display:flex;align-items:center;justify-content:center;padding:9px;border-radius:10px;
+  border:1.5px dashed var(--dg-500);background:color-mix(in srgb,var(--dg-500) 10%,transparent);
+  font:700 11.5px/1.3 var(--font);color:var(--dg-700)}
+html[data-theme="dark"] .club-drop{color:#8FD3B6}
+.club-compose.dragging{outline:2px dashed var(--dg-500);outline-offset:2px;background:color-mix(in srgb,var(--dg-500) 6%,var(--card))}
 .club-row{display:flex;gap:8px;align-items:flex-end}
 .club-row textarea{flex:1;min-width:0;min-height:38px;max-height:140px;padding:9px 11px;border-radius:12px;
   border:1px solid var(--line);background:var(--ivory-50);color:var(--text);font:inherit;font-size:13px;

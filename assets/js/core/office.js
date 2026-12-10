@@ -13,6 +13,7 @@
    ※ 새 중복 저장 금지: blogPrepState·dashboard 등 기존 노드만 쓴다. 새 노드를 만들지 않는다.
    ───────────────────────────────────────────────────────────── */
 import { db, OFFICE_ROOT } from './fb.js';
+import { chatAttachmentList } from './chat-attach.js';
 
 export function newId(){
   return '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -87,9 +88,13 @@ export async function setMessageConfirmed(id, on, by = CEO_NAME){
   });
 }
 
-export async function sendChatMessage(by, text, reply){
-  const body = String(text).trim();
-  if (!body) throw new Error('메시지를 입력하세요.');
+/* v39 — 사진·파일 첨부. attachments 는 화면에서 만든 records 를 그대로 받되,
+   여기서 한 번 더 개수·용량·dataURL 형식을 검사한다(화면을 거치지 않은 호출도 같은 규칙).
+   저장 모양은 기존 메시지와 같다: attachments = [{ name, type, size, dataUrl, w?, h? }] */
+export async function sendChatMessage(by, text, reply, attachments){
+  const body = String(text == null ? '' : text).trim();
+  const files = chatAttachmentList(attachments);
+  if (!body && !files.length) throw new Error('메시지를 입력하세요.');
   const names = Object.values(CHAT_TARGETS);
   const mentions = parseMentions(body).map(name => name.toLowerCase());
   const targetsAll = mentions.some(name => ['전체', '모두', 'all', 'everyone'].includes(name));
@@ -100,6 +105,7 @@ export async function sendChatMessage(by, text, reply){
     targets: targetsAll || !selected.length ? names : selected,
     targetsAll, kind: targetsAll || selected.length ? 'work' : 'chat'
   };
+  if (files.length) record.attachments = files;
   if (reply) Object.assign(record, {
     replyTo: reply.key, replyToId: reply.key,
     replyToAuthor: reply.author, replyToText: reply.text, replyToAttachment: !!reply.attachment

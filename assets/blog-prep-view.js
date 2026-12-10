@@ -14,7 +14,7 @@ import {
   extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION,
   PREP_MARK, PREP_STATE_PATH, PREP_MARK_LABEL, applyPrepState, normalizePrepState, prepStateObject,
   blankPrepMark, nextMarkStatus, summarizePrep, statusPostBody, safeStateId, filterPrepItems
-} from './blog-prep.js?v=40';
+} from './blog-prep.js?v=42';
 
 const LS_ENDPOINT = 'pickleBlogPrepEndpoint';
 const LS_STATE = 'pickleBlogPrepState';   /* 로그인 전·데모·오프라인 폴백 저장 */
