@@ -12,7 +12,7 @@ import { releaseAll, clearCache, activeCount, activeKeys, stats } from './core/s
 import './core/office.js';
 import { toast } from './ui/toast.js';
 
-const APP_VER = '42';
+const APP_VER = '43';
 const $ = s => document.querySelector(s);
 const state = { user: null, route: null, view: null, sdkError: '', sdkReady: false, lastVer: '' };
 
