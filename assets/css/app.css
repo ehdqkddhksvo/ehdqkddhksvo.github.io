@@ -307,6 +307,11 @@ html[data-theme="dark"] .row .who{color:#B9E2CE}
 .bp-mini{margin-left:auto;height:24px;padding:0 9px;border-radius:7px;border:1px solid rgba(29,36,42,.14);
   background:rgba(255,255,255,.7);font:600 10.5px/1 var(--font);color:#4b565e}
 .bp-mini:hover{background:#fff}
+/* v43-sync — '지금 동기화' 버튼 · 동기화 결과 한 줄 */
+.bp-refresh{margin-left:auto;white-space:nowrap}
+.bp-srcrow .bp-mini:not(.bp-refresh){margin-left:0}
+.bp-mini[disabled]{opacity:.55;cursor:default}
+.bp-syncnote{font-size:10px;color:#7c878e}
 
 .bp-counts{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
 .bp-cnt,.bp-cnt2{display:flex;flex-direction:column;gap:2px;padding:8px 9px;border-radius:10px;background:rgba(255,255,255,.62);

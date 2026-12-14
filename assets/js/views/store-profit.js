@@ -7,9 +7,14 @@
      (5~12월 세전 순수익 부호, 문자열 셀, 비품/수리비 행 위치, 5·6월 손익%, 12월 집계 대기).
    · B37 = 0 인 달(현재 12월)은 0원으로 단정하지 않고 '집계 대기'(일부 값이 있으면 '부분 입력').
    · 원본 파일 수정·덮어쓰기·재업로드 기능은 없다.
+   · 2026-12-13 대표님 지시(-mxlwxo7sz32dw) — 화면이 열려 있는 동안 알아서 다시 읽는다:
+     60초마다 · 탭 복귀(visibilitychange·focus) 시 15초 이상 지났으면. 파일 수정시각(meta)만
+     먼저 확인하므로 바뀐 게 없으면 다시 내려받지 않는다(값이 같으면 화면도 다시 그리지 않음).
+     화면을 떠나면 destroy() 가 타이머·리스너를 정리한다.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { esc, kstDateTime } from '../core/format.js';
+import { startAutoSync } from '../core/autosync.js';
 import { loadProfitLoss, DRIVE_ERROR_TEXT } from '../hr/profit-drive.js';
 import { monthAt, pct, wonText } from '../hr/profit-loss.js';
 
@@ -17,8 +22,15 @@ import { monthAt, pct, wonText } from '../hr/profit-loss.js';
 const shared = { month: null, mode: 'month' };
 
 export async function mount(host, ctx, area, tab){
-  const S = { loading: true, res: null, month: shared.month, mode: shared.mode, busy: false };
+  const S = { loading: true, res: null, month: shared.month, mode: shared.mode, busy: false, sig: '' };
   const isProfit = tab.id === 'profit';
+  let syncNote = '';            /* 자동 동기화 안내 한 줄 — 다시 그려도 유지한다 */
+  let sync = null;              /* 자동 재동기화 컨트롤러(destroy 에서 정리) */
+  const noteText = () => syncNote || '자동 동기화 · 60초마다 · 탭으로 돌아오면 다시 읽습니다';
+  /* 값이 바뀌었는지 판단하는 지문 — 파일 수정시각·상태만 본다(내용 전체 비교 없음) */
+  const sigOf = r => !r ? 'none' : r.status === 'ok'
+    ? 'ok:' + String((r.meta && r.meta.modifiedTime) || '')
+    : 'bad:' + r.status + ':' + String(r.code || '');
 
   function draw(){
     if (S.loading){
@@ -44,8 +56,9 @@ export async function mount(host, ctx, area, tab){
           need: '원본은 그대로 두고 5분 뒤 또는 아래 새로고침으로만 다시 시도합니다'
         })}
         ${r.detail ? `<p class="footnote">사유 · ${esc(String(r.detail).slice(0, 160))}${r.code ? ' (' + esc(r.code) + ')' : ''}</p>` : ''}
-        <div class="btnrow"><button class="btn sm" type="button" data-retry>새로고침</button></div>`;
-      host.querySelector('[data-retry]')?.addEventListener('click', () => load({ force: true }));
+        <div class="btnrow"><button class="btn sm" type="button" data-retry>새로고침</button></div>
+        <p class="footnote" data-syncnote>${esc(noteText())}</p>`;
+      host.querySelector('[data-retry]')?.addEventListener('click', () => manualRefresh());
       return;
     }
 
@@ -86,6 +99,7 @@ export async function mount(host, ctx, area, tab){
       <p class="footnote" style="margin-top:6px">${useSum
         ? `누계 = 일일매출이 입력된 ${cum.count}개월 합계 (${parsed.cumulative.months.map(n => n + '월').join('·')})`
         : `월 선택 · 최신 실적 ${parsed.latestMonth ? parsed.latestMonth + '월' : '없음'} · 통계 시트 미사용`}</p>
+      <p class="footnote" style="margin-top:4px" data-syncnote>${esc(noteText())}</p>
     </div>`;
   }
 
@@ -211,24 +225,56 @@ export async function mount(host, ctx, area, tab){
       shared.mode = S.mode;
       draw();
     });
-    host.querySelector('[data-refresh]')?.addEventListener('click', () => load({ force: true }));
+    host.querySelector('[data-refresh]')?.addEventListener('click', () => manualRefresh());
   }
 
-  async function load({ force = false } = {}){
-    S.loading = !S.res;
-    S.busy = true;
-    draw();
-    try {
-      S.res = await loadProfitLoss({ force });
-    } catch (e){
-      S.res = { status: 'error', code: 'INTERNAL', text: DRIVE_ERROR_TEXT.INTERNAL, detail: String(e && e.message || e) };
+  /* 수동 새로고침 — 자동 동기화의 최소 간격 기준도 함께 맞춘다 */
+  function manualRefresh(){
+    if (sync) sync.markSynced();
+    return load({ force: true });
+  }
+
+  /**
+   * 다시 읽는다.
+   *  force  — 파일 수정시각 확인 없이 바로 다시 읽기(수동 새로고침)
+   *  quiet  — 자동 동기화: 값이 바뀌었을 때만 다시 그린다(스크롤·선택 유지, 버튼 깜빡임 없음)
+   * @returns {{changed:boolean}}
+   */
+  async function load({ force = false, quiet = false } = {}){
+    if (!quiet){
+      S.loading = !S.res;
+      S.busy = true;
+      draw();
     }
-    S.busy = false;
-    S.loading = false;
+    let res;
+    try {
+      res = await loadProfitLoss({ force });
+    } catch (e){
+      res = { status: 'error', code: 'INTERNAL', text: DRIVE_ERROR_TEXT.INTERNAL, detail: String(e && e.message || e) };
+    }
+    const sig = sigOf(res);
+    const changed = sig !== S.sig;
+    if (!quiet){
+      S.res = res;
+      S.sig = sig;
+      S.busy = false;
+      S.loading = false;
+      if (S.res && S.res.status === 'ok' && S.month == null) S.month = S.res.parsed.defaultMonth;
+      draw();
+      return { changed: true };
+    }
+    if (!changed) return { changed: false };   /* 변동 없음 — 화면 그대로(스크롤·펼침 유지) */
+    S.res = res;
+    S.sig = sig;
     if (S.res && S.res.status === 'ok' && S.month == null) S.month = S.res.parsed.defaultMonth;
     draw();
+    return { changed: true };
   }
 
   await load();
-  return { destroy(){} };
+  /* 화면이 열려 있는 동안 60초마다·탭 복귀 시 다시 읽는다(2026-12-13 지시) */
+  sync = startAutoSync(host, () => load({ quiet: true }), {
+    onNote: text => { syncNote = text; }
+  });
+  return { destroy(){ try { if (sync) sync.destroy(); } catch (e) { /* */ } } };
 }

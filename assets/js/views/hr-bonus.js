@@ -8,17 +8,23 @@
    · 급여·손익 원본과 이중 계산하지 않는다: 여기 합계는 상여 기록만 더한 값이다.
    · 저장: /secure/hr/bonus/{id} (비공개).
    · v36 — 화면에 보이는 직원 이름은 가운데 * (maskName). 저장 값은 원본 이름 그대로.
+   · 2026-12-13 대표님 지시(-mxlwxo7sz32dw) — 화면이 열려 있는 동안 60초마다·탭 복귀 시
+     기록과 근무표 원본을 다시 읽는다(읽기만 함. 값이 같으면 다시 그리지 않음).
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { openSheet } from '../ui/sheet.js';
 import { esc, maskName } from '../core/format.js';
 import { securePut, secureDelete } from '../core/secure.js';
 import { once, invalidate } from '../core/store.js';
+import { startAutoSync } from '../core/autosync.js';
 import { loadSchedules, employeeNamesOf, todayKst } from './hr-common.js';
 import { bonusList, bonusTotals, bonusEmployeeNames, bonusYears, validateBonus, bonusDuplicate, BONUS_TYPES, BONUS_METHODS, BONUS_STATUS, newKey, won, isoKst } from '../data/hr.js';
 
 export async function mount(host, ctx){
-  const S = { list: [], err: '', loading: true, year: Number(isoKst().slice(0, 4)), employees: [] };
+  const S = { list: [], err: '', loading: true, year: Number(isoKst().slice(0, 4)), employees: [], sig: '' };
+  let syncNote = '';            /* 자동 동기화 안내 한 줄 */
+  let sync = null;              /* 자동 재동기화 컨트롤러(destroy 에서 정리) */
+  const noteText = () => syncNote || '자동 동기화 · 60초마다 · 탭으로 돌아오면 다시 읽습니다';
   host.innerHTML = '';
   if (!ctx.user){ host.innerHTML = stateBox('denied', { sub: '로그인하면 상여 기록이 열립니다.' }); return { destroy(){} }; }
 
@@ -64,6 +70,7 @@ export async function mount(host, ctx){
           <select data-year aria-label="연도 선택">${years.map(y => `<option value="${y}"${y === S.year ? ' selected' : ''}>${y}년</option>`).join('')}</select>
         </div>
         ${body}
+        <p class="footnote" style="margin-top:6px" data-syncnote>${esc(noteText())}</p>
       </div>`;
     host.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => edit(null)));
     host.querySelectorAll('[data-edit]').forEach(el => {
@@ -127,8 +134,13 @@ export async function mount(host, ctx){
     });
   }
 
-  async function load(){
-    S.loading = true; S.err = ''; draw();
+  async function load({ quiet = false } = {}){
+    if (!quiet){ S.loading = true; S.err = ''; draw(); }
+    else {
+      /* 자동 동기화 — 세션 캐시를 비우고 원본을 다시 읽는다 */
+      invalidate('hrBonus'); invalidate('hrSchedules'); invalidate('schedule');
+    }
+    let err = '';
     try {
       const [v, sch] = await Promise.all([
         once('hrBonus', 'secure/hr/bonus', 60 * 1000),
@@ -136,10 +148,21 @@ export async function mount(host, ctx){
       ]);
       S.list = bonusList(v);
       S.employees = employeeNamesOf(sch.weeks || []);
-    } catch (e){ S.err = e.message || String(e); }
-    S.loading = false; draw();
+    } catch (e){ err = e.message || String(e); }
+    /* 자동 동기화의 실패는 화면을 지우지 않는다 */
+    if (quiet && err) throw new Error(err);
+    S.err = err;
+    const sig = JSON.stringify([S.err, S.list, S.employees]);
+    const changed = sig !== S.sig;
+    S.sig = sig;
+    S.loading = false;
+    if (!quiet || changed) draw();
+    return { changed };
   }
 
   await load();
-  return { destroy(){} };
+  sync = startAutoSync(host, () => load({ quiet: true }), {
+    onNote: text => { syncNote = text; }
+  });
+  return { destroy(){ try { if (sync) sync.destroy(); } catch (e) { /* */ } } };
 }

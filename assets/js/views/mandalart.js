@@ -7,17 +7,24 @@
    · 확대 충돌 방지: touch-action: manipulation, 더블탭 판정은 320ms 안의 두 번 누름.
    · 접근성 대체 조작: 칸이 버튼이라 키보드 Enter/Space 로 바로 토글된다.
    · 저장: /secure/personal/mandalart2027 + 이 기기(localStorage) — 새로고침 유지.
+   · 2026-12-13 대표님 지시(-mxlwxo7sz32dw) — 화면이 열려 있는 동안 60초마다·탭 복귀 시
+     비공개 DB 값을 다시 읽어 새로 완료된 칸만 반영한다(값이 같으면 다시 그리지 않음 —
+     더블탭·접힌 목록·스크롤을 건드리지 않는다). 화면을 떠나면 destroy() 가 타이머를 정리한다.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { esc } from '../core/format.js';
 import { securePut } from '../core/secure.js';
-import { once } from '../core/store.js';
+import { once, invalidate } from '../core/store.js';
+import { startAutoSync } from '../core/autosync.js';
 import { buildGrid, MANDALART_AREAS, MANDALART_CENTER, MANDALART_CENTER_CELL, MANDALART_TOTAL, doneCount, toggleDone, cleanDone, mergeDone, areaProgress } from '../data/mandalart2027.js';
 
 const LOCAL_KEY = 'pickleMandalart2027';
 
 export async function mount(host, ctx){
   const S = { done: {}, loaded: false, remote: false, err: '', saveErr: '', timer: null, lastKey: '', lastAt: 0, touchKey: '', touchAt: 0 };
+  let syncNote = '';            /* 자동 동기화 안내 한 줄 */
+  let sync = null;              /* 자동 재동기화 컨트롤러(destroy 에서 정리) */
+  const noteText = () => syncNote || '자동 동기화 · 60초마다 · 탭으로 돌아오면 다시 읽습니다';
   host.innerHTML = '';
   if (!ctx.user){ host.innerHTML = stateBox('denied', { sub: '로그인하면 2027 만다라트가 열립니다.' }); return { destroy(){} }; }
 
@@ -65,6 +72,7 @@ export async function mount(host, ctx){
       <div class="mlegend"><span>두 번 누르면 동그라미(완료)</span><span>${S.err ? '' : S.remote ? '비공개 DB · 이 기기 함께 저장' : '이 기기에 저장 · DB 연결 시 함께 저장'}</span></div>
       <div class="mprog">${areaProgress(S.done).map(a => `<span class="mp${a.done ? ' on' : ''}">${esc(a.name)} <b>${a.done}</b>/8</span>`).join('')}</div>
       <div class="err" id="mErr" role="alert">${esc(S.saveErr || '')}</div>
+      <p class="footnote" data-syncnote>${esc(noteText())}</p>
       <details class="msteps"><summary>원문 8대 목표별 실행 계획 (64줄)</summary>
         ${MANDALART_AREAS.map(a => `<div class="mstep"><b>${a.no}. ${esc(a.name)} · ${esc(a.def)}</b>
           <ol>${a.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>`).join('')}
@@ -152,5 +160,21 @@ export async function mount(host, ctx){
     }, 350);
   }
 
-  return { destroy(){ if (S.timer) clearTimeout(S.timer); } };
+  /* 화면이 열려 있는 동안 60초마다·탭 복귀 시 비공개 DB 값을 다시 읽는다(2026-12-13 지시).
+     다른 기기에서 완료한 칸이 있을 때만 다시 그린다 — 더블탭·펼친 목록·스크롤 유지. */
+  async function syncRefresh(){
+    invalidate('mandalart2027');
+    const v = await once('mandalart2027', 'secure/personal/mandalart2027', 60 * 1000);
+    const before = JSON.stringify(S.done);
+    const merged = mergeDone(S.done, v && v.done);
+    if (v && v.done) S.remote = true;
+    if (JSON.stringify(merged) === before) return { changed: false };
+    S.done = merged;
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(S.done)); } catch (e) { /* */ }
+    draw();
+    return { changed: true };
+  }
+  sync = startAutoSync(host, syncRefresh, { onNote: text => { syncNote = text; } });
+
+  return { destroy(){ try { if (sync) sync.destroy(); } catch (e) { /* */ } if (S.timer) clearTimeout(S.timer); } };
 }

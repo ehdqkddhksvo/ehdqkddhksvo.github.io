@@ -8,11 +8,14 @@
    · 없는 값은 0/미입력으로 표시한다. 포인트를 원으로 환산해 지어내지 않는다
      (원 환산 금액은 패널별로 직접 입력한 값만 더한다).
    · 버튼·입력은 터치 44px 이상. PC 는 패널 2열, 390/360 은 1열.
+   · 2026-12-13 대표님 지시(-mxlwxo7sz32dw) — 화면이 열려 있는 동안 60초마다·탭 복귀 시
+     앱테크 기록을 다시 읽는다(대시보드는 2분 캐시 그대로). 값이 같으면 다시 그리지 않는다.
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { esc, kstDateTime, msOf } from '../core/format.js';
 import { once, invalidate } from '../core/store.js';
 import { securePut } from '../core/secure.js';
+import { startAutoSync } from '../core/autosync.js';
 import {
   APPTECH_PATH, PANELS, PAYOUTS, EVENT_STATUS, UNITS,
   panelRows, panelRecord, eventRows, eventRecord, eventKey, validateEvent,
@@ -34,8 +37,11 @@ function wonText(n){ return n === null || n === undefined ? '미입력' : '₩' 
 export async function mount(host, ctx, area, tab){
   const S = {
     loading: true, err: '', dash: null, state: normalizeAppTech(null),
-    today: kstToday(), eventPage: EVENT_PAGE, sheet: null
+    today: kstToday(), eventPage: EVENT_PAGE, sheet: null, sig: ''
   };
+  let syncNote = '';            /* 자동 동기화 안내 한 줄 */
+  let sync = null;              /* 자동 재동기화 컨트롤러(destroy 에서 정리) */
+  const noteText = () => syncNote || '자동 동기화 · 60초마다 · 탭으로 돌아오면 다시 읽습니다';
   host.innerHTML = '';
   if (!ctx.user){
     host.innerHTML = stateBox('denied', { sub: '로그인하면 콘텐츠 수익과 부수입·앱테크 현황이 열립니다.' });
@@ -45,20 +51,33 @@ export async function mount(host, ctx, area, tab){
   const by = () => (ctx.user && (ctx.user.name || ctx.user.email)) || '';
 
   /* ── 읽기 ── */
-  async function load(){
-    S.loading = true; S.err = ''; draw();
+  async function load({ quiet = false } = {}){
+    if (!quiet){ S.loading = true; S.err = ''; draw(); }
+    else invalidate('appTechState');   /* 자동 동기화 — 입력 기록만 새로 읽는다(대시보드는 2분 캐시) */
+    let err = '';
+    let dashVal = null;
+    let appVal = null;
     try {
-      const dashVal = await once('dashboard', 'secure/dashboard', 2 * 60 * 1000);
-      let appVal = null;
+      dashVal = await once('dashboard', 'secure/dashboard', 2 * 60 * 1000);
       try { appVal = await once('appTechState', 'secure/' + APPTECH_PATH, 60 * 1000); }
       catch (e) { appVal = null; }             /* 입력 기록이 없어도 기존 수익·빈 현황판은 보여 준다 */
+    } catch (e){
+      err = e.message || String(e);
+    }
+    /* 자동 동기화의 실패는 화면을 지우지 않는다 */
+    if (quiet && err) throw new Error(err);
+    if (!err){
       S.dash = dashVal;
       S.state = normalizeAppTech(appVal);
       S.today = kstToday();
-    } catch (e){
-      S.err = e.message || String(e);
     }
-    S.loading = false; draw();
+    S.err = err;
+    const sig = JSON.stringify([S.err, S.state, S.dash ? (S.dash.revenue === undefined ? null : S.dash.revenue) : null]);
+    const changed = sig !== S.sig;
+    S.sig = sig;
+    S.loading = false;
+    if (!quiet || changed) draw();
+    return { changed };
   }
 
   async function savePanel(id, patch){
@@ -121,7 +140,8 @@ export async function mount(host, ctx, area, tab){
     if (S.loading){ host.innerHTML = '<div class="card"><p class="sub">수익 현황을 불러오는 중…</p></div>'; return; }
     if (S.err){
       host.innerHTML = stateBox('error', { sub: S.err, need: '/secure/content/appTech · /secure/dashboard' }) +
-        '<div class="btnrow"><button class="btn sm" type="button" data-at-retry>다시 시도</button></div>';
+        '<div class="btnrow"><button class="btn sm" type="button" data-at-retry>다시 시도</button></div>' +
+        `<p class="footnote" data-syncnote>${esc(noteText())}</p>`;
       host.querySelector('[data-at-retry]')?.addEventListener('click', load);
       return;
     }
@@ -137,6 +157,7 @@ export async function mount(host, ctx, area, tab){
         ${summaryCard(sm)}
         ${panelCard(rows)}
         ${eventCard(ev)}
+        <p class="footnote" data-syncnote>${esc(noteText())}</p>
         <p class="footnote">부수입·앱테크 값은 화면에서 입력한 기록(/secure/content/appTech)과 오늘 날짜(KST)로만 계산합니다. 포인트를 원으로 환산하지 않으며, 원 환산 금액은 패널별로 직접 입력한 값만 더합니다. 기존 수익(/secure/dashboard.revenue)은 읽기만 합니다.</p>
       </div>`;
 
@@ -431,8 +452,13 @@ export async function mount(host, ctx, area, tab){
   }
 
   await load();
+  /* 화면이 열려 있는 동안 60초마다·탭 복귀 시 다시 읽는다(2026-12-13 지시) */
+  sync = startAutoSync(host, () => load({ quiet: true }), {
+    onNote: text => { syncNote = text; }
+  });
   return {
     destroy(){
+      try { if (sync) sync.destroy(); } catch (e) { /* */ }
       try { S.sheet && S.sheet.close && S.sheet.close(); } catch (e) { /* */ }
     }
   };

@@ -11,12 +11,15 @@
    · 가족 ID로 일정·여행을 연결한다. 가족 구성원 원본(/secure/personal/family)은
      탭으로 열지 않는다.
    · 저장은 /secure/personal/... 비공개 영역만.
+   · 2026-12-13 대표님 지시(-mxlwxo7sz32dw) — 화면이 열려 있는 동안 60초마다·탭 복귀 시
+     비공개 영역을 다시 읽는다(캐시를 비우고 읽기만 함. 값이 같으면 다시 그리지 않음).
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { openSheet } from '../ui/sheet.js';
 import { esc } from '../core/format.js';
 import { securePut, secureDelete } from '../core/secure.js';
 import { once, invalidate } from '../core/store.js';
+import { startAutoSync } from '../core/autosync.js';
 import {
   RELATIONS, familyList, normFamily, validateFamily, familyDuplicate, familyNames,
   personalScheduleList, normPersonalSchedule, validatePersonalSchedule, scheduleDuplicate,
@@ -32,7 +35,10 @@ export async function mount(host, ctx, area, tab){
   /* v32: '가족' 탭 제거 · v36: '건강' → '복권' · v37: '자동이체' 탭 제거 — 기본 탭은 복권.
      (구 라우트 #/a/life/autopay · #/a/life/family → area.js가 기본 탭 폴백) */
   const mode = tab && TITLE[tab.id] ? tab.id : 'lottery';
-  const S = { loading: true, err: '', family: [], items: [] };
+  const S = { loading: true, err: '', family: [], items: [], sig: '' };
+  let syncNote = '';            /* 자동 동기화 안내 한 줄 */
+  let sync = null;              /* 자동 재동기화 컨트롤러(destroy 에서 정리) */
+  const noteText = () => syncNote || '자동 동기화 · 60초마다 · 탭으로 돌아오면 다시 읽습니다';
   host.innerHTML = '';
   if (!ctx.user){ host.innerHTML = stateBox('denied', { sub: '로그인하면 개인 기록이 열립니다.' }); return { destroy(){} }; }
 
@@ -88,6 +94,7 @@ export async function mount(host, ctx, area, tab){
       <div class="hd"><div><h3>${esc(title)}</h3><p class="sub">${esc(sub)} · 비공개 저장(/secure)</p></div>
         <div class="hdacts">${addBtn}</div></div>
       ${body}
+      <p class="footnote" style="margin-top:6px" data-syncnote>${esc(noteText())}</p>
     </div>`;
     host.querySelector('[data-add]')?.addEventListener('click', () => edit(null));
     host.querySelectorAll('[data-edit]').forEach(el => {
@@ -249,8 +256,14 @@ export async function mount(host, ctx, area, tab){
     });
   }
 
-  async function load(){
-    S.loading = true; S.err = ''; draw();
+  async function load({ quiet = false } = {}){
+    if (!quiet){ S.loading = true; S.err = ''; draw(); }
+    else {
+      /* 자동 동기화 — 세션 캐시(60초)를 비우고 원본을 다시 읽는다 */
+      invalidate('personalFamily');
+      if (mode !== 'family') invalidate('personal_' + mode);
+    }
+    let err = '';
     try {
       const [fRaw, itemsRaw] = await Promise.all([
         once('personalFamily', 'secure/personal/family', 60 * 1000),
@@ -264,10 +277,22 @@ export async function mount(host, ctx, area, tab){
       /* 삭제된 가족 ID 연결은 화면에서만 정리(원본 값은 건드리지 않음) */
       if (mode === 'schedule') S.items = S.items.map(x => ({ ...x, familyIds: pruneFamilyLinks(S.family, x.familyIds) }));
       if (mode === 'travel') S.items = S.items.map(x => ({ ...x, companions: pruneFamilyLinks(S.family, x.companions) }));
-    } catch (e){ S.err = e.message || String(e); }
-    S.loading = false; draw();
+    } catch (e){ err = e.message || String(e); }
+    /* 자동 동기화의 실패는 화면을 지우지 않는다 — 안내 한 줄로만 알린다 */
+    if (quiet && err) throw new Error(err);
+    S.err = err;
+    const sig = JSON.stringify([S.err, S.family, S.items]);
+    const changed = sig !== S.sig;
+    S.sig = sig;
+    S.loading = false;
+    if (!quiet || changed) draw();
+    return { changed };
   }
 
   await load();
-  return { destroy(){} };
+  /* 화면이 열려 있는 동안 60초마다·탭 복귀 시 다시 읽는다(2026-12-13 지시) */
+  sync = startAutoSync(host, () => load({ quiet: true }), {
+    onNote: text => { syncNote = text; }
+  });
+  return { destroy(){ try { if (sync) sync.destroy(); } catch (e) { /* */ } } };
 }

@@ -8,11 +8,14 @@
    · 영상 파일 자체는 이 화면에 저장할 곳이 없다(Firebase Storage 미연동) → 파일을 고르면
      이름·크기만 확인하고, 링크 등록 또는 톡톡 첨부로 진행하도록 분명히 안내한다.
    · 버튼은 높이 44px 이상 · PC 3열 / 모바일 3열(360px 에서도 한 줄).
+   · 2026-12-13 대표님 지시(-mxlwxo7sz32dw) — 화면이 열려 있는 동안 60초마다·탭 복귀 시
+     대시보드(2분 캐시)와 등록 값을 다시 읽는다(읽기만 함. 값이 같으면 다시 그리지 않음).
    ───────────────────────────────────────────────────────────── */
 import { stateBox } from '../ui/state.js';
 import { esc, kstDateTime, msOf, dash } from '../core/format.js';
 import { once, invalidate } from '../core/store.js';
 import { securePut } from '../core/secure.js';
+import { startAutoSync } from '../core/autosync.js';
 import {
   SHORTS_STATE_PATH, mergeShorts, normalizeState, stateRecord, safeStateId,
   downloadPlan, buildScript, scriptFileName, validateVideoLink,
@@ -32,7 +35,10 @@ function saveBlob(blob, name){
 function nowText(){ return kstDateTime(Date.now()); }
 
 export async function mount(host, ctx, area, tab){
-  const S = { loading: true, err: '', dash: null, state: {}, rows: [], series: '', sub: '', summary: {}, updatedAt: '', sheet: null };
+  const S = { loading: true, err: '', dash: null, state: {}, rows: [], series: '', sub: '', summary: {}, updatedAt: '', sheet: null, sig: '' };
+  let syncNote = '';            /* 자동 동기화 안내 한 줄 */
+  let sync = null;              /* 자동 재동기화 컨트롤러(destroy 에서 정리) */
+  const noteText = () => syncNote || '자동 동기화 · 60초마다 · 탭으로 돌아오면 다시 읽습니다';
   host.innerHTML = '';
   if (!ctx.user){
     host.innerHTML = stateBox('denied', { sub: '로그인하면 숏폼 회차와 원클릭 내려받기가 열립니다.' });
@@ -40,18 +46,29 @@ export async function mount(host, ctx, area, tab){
   }
 
   /* ── 읽기 ── */
-  async function load(){
-    S.loading = true; S.err = ''; draw();
+  async function load({ quiet = false } = {}){
+    if (!quiet){ S.loading = true; S.err = ''; draw(); }
+    else invalidate('shortsState');   /* 자동 동기화 — 등록 값만 새로 읽는다(대시보드는 2분 캐시) */
+    let err = '';
+    let dashVal = null;
+    let stateVal = null;
     try {
-      const dashVal = await once('dashboard', 'secure/dashboard', 2 * 60 * 1000);
-      let stateVal = null;
+      dashVal = await once('dashboard', 'secure/dashboard', 2 * 60 * 1000);
       try { stateVal = await once('shortsState', 'secure/' + SHORTS_STATE_PATH, 60 * 1000); }
       catch (e) { stateVal = null; }             /* 등록 값이 없어도 원본 목록은 보여 준다 */
-      apply(dashVal, stateVal);
     } catch (e){
-      S.err = e.message || String(e);
+      err = e.message || String(e);
     }
-    S.loading = false; draw();
+    /* 자동 동기화의 실패는 화면을 지우지 않는다 */
+    if (quiet && err) throw new Error(err);
+    if (!err) apply(dashVal, stateVal);
+    S.err = err;
+    const sig = JSON.stringify([S.err, S.rows, S.summary, S.series, S.sub, S.updatedAt, S.hasData]);
+    const changed = sig !== S.sig;
+    S.sig = sig;
+    S.loading = false;
+    if (!quiet || changed) draw();
+    return { changed };
   }
 
   function apply(dashVal, stateVal){
@@ -116,9 +133,16 @@ export async function mount(host, ctx, area, tab){
           <p class="scnote" data-sc-registered>${registered}</p>
         </div>
         <div class="scgrid">${S.rows.map(cardHtml).join('')}</div>
+        <p class="footnote" data-syncnote>${esc(noteText())}</p>
         <p class="footnote">영상·소리·완성본·업로드 값은 대시보드 원본 그대로입니다. 영상 링크·대본·업로드 완료 표시만 이 화면에서 등록하며 /secure/content/shortsState 에 저장합니다(원본 시트·대시보드는 바꾸지 않음).</p>
       </div>`;
-    host.querySelector('[data-sc-reload]')?.addEventListener('click', () => load());
+    host.querySelector('[data-sc-reload]')?.addEventListener('click', () => manualRefresh());
+  }
+
+  /* 수동 새로고침 — 자동 동기화의 최소 간격 기준도 함께 맞힌다 */
+  function manualRefresh(){
+    if (sync) sync.markSynced();
+    return load();
   }
 
   function cardHtml(row){
@@ -393,8 +417,13 @@ export async function mount(host, ctx, area, tab){
   }
 
   await load();
+  /* 화면이 열려 있는 동안 60초마다·탭 복귀 시 다시 읽는다(2026-12-13 지시) */
+  sync = startAutoSync(host, () => load({ quiet: true }), {
+    onNote: text => { syncNote = text; }
+  });
   return {
     destroy(){
+      try { if (sync) sync.destroy(); } catch (e) { /* */ }
       host.removeEventListener('click', onClick);
       try { S.sheet && S.sheet.close && S.sheet.close(); } catch (e) { /* */ }
     }

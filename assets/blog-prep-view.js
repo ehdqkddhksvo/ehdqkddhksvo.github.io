@@ -8,13 +8,23 @@
    · 시트에 쓰지 않는다(읽기 전용). 발행 완료로 임의 기록하지 않는다.
    · Drive 이미지·시트 조회는 Apps Script Web App(대표님 계정 실행) 하나로 받는다.
      저장소에는 비밀키·시트 ID·공개 링크를 두지 않는다.
+   · 화면이 열려 있는 동안에는 시트를 알아서 다시 읽는다(2026-12-13 대표님 지시
+     -mxlwtc8hcg0d4 "구글주소에 변동이 되면 알아서 동기화해야지"):
+       ① 60초마다 백그라운드 재동기화(_syncTimer) ② 브라우저 탭으로 돌아올 때
+       (visibilitychange·focus) 마지막 동기화에서 15초 이상 지났으면 재동기화
+       ③ 상단 '지금 동기화' 버튼(data-bp-refresh)으로 즉시 확인. 시트에 쓰지 않고 읽기만 한다.
+     재동기화는 목록만 바꾸고 펼친 이미지(openImgs)·필터 체크·화면 체크 표시는 그대로 둔다.
    ───────────────────────────────────────────────────────────── */
 import {
   buildPrepList, copyPayload, fetchSheetPayload, demoPayload, imageFileName, zipNameFor,
   extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION,
   PREP_MARK, PREP_STATE_PATH, PREP_MARK_LABEL, applyPrepState, normalizePrepState, prepStateObject,
   blankPrepMark, nextMarkStatus, summarizePrep, statusPostBody, safeStateId, filterPrepItems
-} from './blog-prep.js?v=43';
+} from './blog-prep.js?v=43-sync1';
+/* ?v=43-sync1 — 앱 버전(43)은 그대로 두고(열려 있는 PR #36 이 v44 를 쓴다) 이 화면·규칙 파일만
+   브라우저 캐시를 새로 받게 하는 표시. 다음 버전 업 때 ?v=NN 로 정리한다. */
+const SYNC_MIN_MS = 15000;   /* 탭 복귀 재동기화의 최소 간격 */
+const SYNC_EVERY_MS = 60000; /* 화면이 열려 있는 동안의 백그라운드 재동기화 간격 */
 
 const LS_ENDPOINT = 'pickleBlogPrepEndpoint';
 const LS_STATE = 'pickleBlogPrepState';   /* 로그인 전·데모·오프라인 폴백 저장 */
@@ -65,6 +75,22 @@ export class BlogPrepView {
     this.mounted = false;
     this._zoom = null;
     this.bound = false;
+    /* v43-sync — 시트 자동 동기화 */
+    this.sheetEndpoint = '';
+    this._syncTimer = null;        /* 60초 간격 타이머 */
+    this._syncListeners = null;    /* visibilitychange · focus 리스너(정리용) */
+    this._syncing = false;
+    this._destroyed = false;
+    this._lastSyncAt = 0;          /* 마지막 동기화 시각(ms) — 탭 복귀 시 최소 간격 판단 */
+    this._syncCount = 0;
+    this.syncNote = '';            /* '23:41:07 동기화 · 새 원고 2건' 같은 한 줄 */
+    const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+    this.minResyncMs = num(this.deps.minResyncMs, SYNC_MIN_MS);
+    this.autoSyncMs = num(this.deps.autoSyncMs, SYNC_EVERY_MS);
+    this._timers = this.deps.timers || null;    /* 테스트는 가짜 타이머를 넣는다 */
+    this._nowMs = this.deps.nowMs || (() => Date.now());
+    this._win = this.deps.window || (typeof window !== 'undefined' ? window : null);
+    this._doc = this.deps.document || (typeof document !== 'undefined' ? document : null);
   }
 
   /* ── 데이터 출처 결정 ── */
@@ -73,7 +99,7 @@ export class BlogPrepView {
     this.render();
     const qUrl = this.dataUrl || new URLSearchParams(location.search).get('blogdata') || '';
     if (qUrl){
-      const r = await fetchSheetPayload(qUrl);
+      const r = await fetchSheetPayload(qUrl, this._fetch);
       if (r.ok) return this.apply(r.data, 'sheet', qUrl);
       return this.apply(null, 'error', r.error);
     }
@@ -96,7 +122,7 @@ export class BlogPrepView {
       } catch (e) { /* 설정 파일이 없으면 미연결로 둔다 */ }
     }
     if (!endpoint) return this.apply(null, 'unconfigured');
-    const r = await fetchSheetPayload(endpoint);
+    const r = await fetchSheetPayload(endpoint, this._fetch);
     if (r.ok) return this.apply(r.data, 'sheet', endpoint);
     return this.apply(null, 'error', r.error);
   }
@@ -104,11 +130,180 @@ export class BlogPrepView {
   apply(payload, kind, detail){
     this.src = { kind, label: { demo: '데모 데이터', sheet: '시트 연동', unconfigured: '연동 대기', error: '불러오기 실패' }[kind] || kind, detail: detail || '' };
     this.sheetEndpoint = kind === 'sheet' ? String(detail || '') : '';
-    this.list = buildPrepList(payload || []);
+    this.applyList(payload);
     return this.loadMarks().then(() => {
       this.render();
+      this.startAutoSync();   /* 시트 연동일 때만: 60초 간격 + 탭 복귀 재동기화 */
       return this.list;
     });
+  }
+
+  /* ── 시트 자동 동기화 (2026-12-13 대표님 지시 -mxlwtc8hcg0d4) ─────────
+     화면이 열려 있는 동안 시트 변동을 알아서 가져온다. 읽기 전용이며,
+     목록만 갈아끼우고 펼친 이미지(openImgs)·필터 체크·화면 체크는 그대로 둔다. */
+  _sheetMode(){
+    return !!this.sheetEndpoint && !this._destroyed;
+  }
+
+  /* 타이머·리스너는 테스트에서 가짜 구현으로 갈아끼울 수 있게 표준 인터페이스만 쓴다. */
+  _setInterval(fn, ms){
+    const t = this._timers && typeof this._timers.setInterval === 'function'
+      ? this._timers.setInterval(fn, ms)
+      : (typeof setInterval === 'function' ? setInterval(fn, ms) : null);
+    /* Node(JSDOM 아닌 테스트)에서 타이머가 프로세스를 붙잡지 않게 한다 */
+    if (t && typeof t.unref === 'function') t.unref();
+    return t;
+  }
+
+  _clearInterval(t){
+    if (!t) return;
+    const clear = (this._timers && typeof this._timers.clearInterval === 'function')
+      ? this._timers.clearInterval
+      : (typeof clearInterval === 'function' ? clearInterval : null);
+    if (clear) clear(t);
+  }
+
+  /** 시트 연동 상태에서 자동 동기화를 건다(이미 걸려 있으면 먼저 정리). */
+  startAutoSync(){
+    this.stopAutoSync();
+    if (this._destroyed || !this.sheetEndpoint) return false;
+    if (this.autoSyncMs > 0){
+      this._syncTimer = this._setInterval(() => { this.syncNow('timer'); }, this.autoSyncMs);
+    }
+    const doc = this._doc, win = this._win;
+    const onVis = () => {
+      if (!doc) return;
+      /* 숨겨질 때는 건너뛰고, 보이는 순간에만 다시 읽는다 */
+      if (doc.hidden === true || doc.visibilityState === 'hidden') return;
+      this.syncNow('visible');
+    };
+    const onFocus = () => this.syncNow('focus');
+    this._syncListeners = { onVis, onFocus, doc, win };
+    try { if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('visibilitychange', onVis); } catch (e) { /* */ }
+    try { if (win && typeof win.addEventListener === 'function') win.addEventListener('focus', onFocus); } catch (e) { /* */ }
+    return true;
+  }
+
+  stopAutoSync(){
+    if (this._syncTimer){ this._clearInterval(this._syncTimer); this._syncTimer = null; }
+    const L = this._syncListeners;
+    if (L){
+      try { if (L.doc && typeof L.doc.removeEventListener === 'function') L.doc.removeEventListener('visibilitychange', L.onVis); } catch (e) { /* */ }
+      try { if (L.win && typeof L.win.removeEventListener === 'function') L.win.removeEventListener('focus', L.onFocus); } catch (e) { /* */ }
+      this._syncListeners = null;
+    }
+  }
+
+  _stamp(){
+    try {
+      const d = new Date(this._nowMs());
+      if (!Number.isFinite(d.getTime())) return '';
+      return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+    } catch (e) { return ''; }
+  }
+
+  /**
+   * 시트를 다시 읽어 목록만 갈아끼운다(순수 계산은 buildPrepList).
+   * @returns {{added:number, changed:number, removed:number}}
+   */
+  applyList(payload){
+    const prev = new Map((this.list.items || []).map(it => [it.key, it]));
+    const next = buildPrepList(payload || []);
+    const keys = new Set(next.items.map(it => it.key));
+    let added = 0, changed = 0, removed = 0;
+    next.items.forEach(it => {
+      const p = prev.get(it.key);
+      if (!p){ added++; return; }
+      if ((p.state || '') !== (it.state || '') || p.title !== it.title
+        || p.imageCount !== it.imageCount || p.review !== it.review || p.status !== it.status) changed++;
+    });
+    prev.forEach((v, k) => { if (!keys.has(k)) removed++; });
+    this.list = next;
+    return { added, changed, removed };
+  }
+
+  _diffText(d){
+    if (d.added) return ' · 새 원고 ' + d.added + '건';
+    if (d.changed) return ' · 상태 변동 ' + d.changed + '건';
+    return ' · 변동 없음';
+  }
+
+  /**
+   * 시트를 다시 읽는다. reason: 'manual'(버튼) · 'timer'(60초) · 'visible'(탭 복귀) · 'focus'
+   * 탭 복귀·포커스는 최소 간격(minResyncMs, 기본 15초)을 두어 잦은 호출을 막는다.
+   */
+  async syncNow(reason = 'manual'){
+    if (this._destroyed) return { ok: false, reason: 'destroyed' };
+    if (!this._sheetMode()) return { ok: false, reason: 'not-sheet' };
+    if (this._syncing) return { ok: false, reason: 'busy' };
+    const doc = this._doc;
+    /* 숨겨진 탭에서 60초 타이머로 부르는 것은 건너뛴다 — 보일 때·집중될 때 다시 읽는다 */
+    if (reason === 'timer' && doc && (doc.hidden === true || doc.visibilityState === 'hidden')){
+      return { ok: false, reason: 'hidden' };
+    }
+    const now = this._nowMs();
+    if (reason !== 'manual' && now - this._lastSyncAt < this.minResyncMs){
+      return { ok: false, reason: 'too-soon' };
+    }
+    this._syncing = true;
+    this._lastSyncAt = now;
+    this._quiet = false;   /* 변동이 없으면 화면을 다시 그리지 않는다(스크롤·펼침 유지) */
+    if (reason === 'manual'){
+      this.syncNote = '동기화 중…';
+      this.render();
+    }
+    try {
+      const r = await fetchSheetPayload(this.sheetEndpoint, this._fetch);
+      if (this._destroyed) return { ok: false, reason: 'destroyed' };
+      if (!r.ok){
+        this.syncNote = '동기화 실패 · ' + String(r.error || '다시 시도').slice(0, 60);
+        return { ok: false, reason: 'fetch', error: r.error };
+      }
+      const diff = this.applyList(r.data);
+      this._syncCount++;
+      this.syncNote = (this._stamp() ? this._stamp() + ' ' : '') + '동기화' + this._diffText(diff);
+      this._quiet = !(diff.added || diff.changed || diff.removed);
+      return { ok: true, ...diff };
+    } finally {
+      /* 성공·실패 모두 버튼이 '동기화 중…'으로 굳지 않게 상태를 풀고,
+         고칠 것이 있을 때만 전체를 다시 그린다(변동 없음이면 안내 한 줄만 교체). */
+      this._syncing = false;
+      if (!this._destroyed){
+        if (this._quiet && this._paintNote()) { /* 변동 없음 — 목록·펼침·스크롤 그대로 */ }
+        else this.render();
+      }
+    }
+  }
+
+  /** 동기화 안내 한 줄만 제자리에서 바꿔 쓴다(화면 전체를 다시 그리지 않음). */
+  _paintNote(){
+    const host = this.host;
+    if (!host || typeof host.querySelector !== 'function') return false;
+    try {
+      const el = host.querySelector('[data-bp-syncnote]');
+      if (!el) return false;
+      el.textContent = this.syncNote;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /** '지금 동기화' 버튼 — 시트 연동이 아니면 설정을 다시 읽어 본다. */
+  async refresh(){
+    if (this._destroyed) return null;
+    if (!this.sheetEndpoint){
+      await this.load();
+      this.toast('다시 불러왔습니다 · ' + this.src.label);
+      return null;
+    }
+    const r = await this.syncNow('manual');
+    if (r && r.ok){
+      this.toast('시트 동기화' + (r.added ? ' · 새 원고 ' + r.added + '건' : r.changed ? ' · 상태 변동 ' + r.changed + '건' : ' · 변동 없음'));
+    } else if (r && r.reason === 'busy'){
+      this.toast('이미 동기화 중입니다');
+    } else {
+      this.toast('시트 동기화에 실패했습니다 · ' + String((r && r.error) || '잠시 뒤 다시 시도해 주세요'));
+    }
+    return r;
   }
 
   /* ── 발행 체크 상태 읽기 ─────────────────────────────────
@@ -269,6 +464,9 @@ export class BlogPrepView {
         <div class="bp-srcrow">
           <span class="bp-srcbadge k-${esc(this.src.kind)}" data-bp-source>${esc(this.src.label)}</span>
           <span class="bp-upd">${this.src.kind === 'sheet' && this.list.updatedAt ? '시트 기준 ' + esc(this.list.updatedAt) : this.src.kind === 'demo' ? '검증용 가상 원고' : ''}</span>
+          ${this.syncNote ? `<span class="bp-syncnote" data-bp-syncnote>${esc(this.syncNote)}</span>` : ''}
+          <button type="button" class="bp-mini bp-refresh" data-bp-refresh ${this._syncing ? 'disabled' : ''}
+            title="시트를 지금 다시 읽습니다. 화면이 열려 있으면 60초마다, 탭으로 돌아오면 알아서 다시 읽습니다.">${this._syncing ? '동기화 중…' : '지금 동기화'}</button>
           <button type="button" class="bp-mini" data-bp-setting>연동 설정</button>
         </div>
         <div class="bp-counts" data-bp-counts>
@@ -328,6 +526,7 @@ export class BlogPrepView {
   noteHtml(){
     const bits = ['네이버 자동 로그인·자동 입력·임시저장·자동 발행은 하지 않습니다. 복사한 제목·본문을 대표님이 직접 붙여넣고 발행합니다.'];
     if (this.src.kind === 'demo') bits.unshift('데모 데이터입니다 — 실제 콘텐츠관리 시트 원고가 아닙니다.');
+    if (this.src.kind === 'sheet') bits.push('이 화면이 열려 있는 동안 시트를 알아서 다시 읽습니다(60초마다 · 탭으로 돌아올 때 · 「지금 동기화」 버튼). 시트에는 쓰지 않습니다.');
     if (this.counts().dupIds) bits.push('같은 원고 ID 행 ' + this.counts().dupIds + '건은 한 건으로 합쳐 표시했습니다(삭제하지 않음).');
     bits.push('발행완료·예약저장·숨기기는 이 화면의 표시만 바꿉니다. 시트 원고를 지우거나 발행하지 않습니다.');
     bits.push('위 「예약저장」 칩을 누르면 예약저장한 원고만 모아 봅니다 — 잘못 누른 원고는 거기서 바로 해제할 수 있습니다.');
@@ -423,8 +622,14 @@ export class BlogPrepView {
   }
 
   onClick(e){
-    const btn = e.target.closest('[data-bp-copy],[data-bp-zip],[data-bp-preview],[data-bp-setting],[data-bp-clear],[data-bp-zoom],[data-bp-setstatus],[data-bp-sethidden],[data-bp-expand],[data-bp-onlyreserved]');
+    const btn = e.target.closest('[data-bp-copy],[data-bp-zip],[data-bp-preview],[data-bp-setting],[data-bp-clear],[data-bp-zoom],[data-bp-setstatus],[data-bp-sethidden],[data-bp-expand],[data-bp-onlyreserved],[data-bp-refresh]');
     if (!btn) return;
+    /* 지금 동기화 — 시트를 바로 다시 읽는다(최소 간격 없이) */
+    if (btn.hasAttribute('data-bp-refresh')){
+      if (btn.disabled || this._syncing) { this.toast('이미 동기화 중입니다'); return; }
+      this.refresh();
+      return;
+    }
     /* 예약저장 칩 — 예약저장한 원고만 보기 / 전체로 돌아가기 */
     if (btn.hasAttribute('data-bp-onlyreserved')){
       this.onlyReserved = !this.onlyReserved;
@@ -566,6 +771,8 @@ export class BlogPrepView {
   }
 
   destroy(){
+    this._destroyed = true;
+    this.stopAutoSync();
     this.closeZoom();
     this.openImgs.clear();
     try {
