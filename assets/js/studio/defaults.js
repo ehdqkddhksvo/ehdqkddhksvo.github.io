@@ -14,8 +14,9 @@ import { SAFE_ZONES } from './safezone.js';
 export const STUDIO_KEY = 'pickleStudioDefaults.v1';
 export const STUDIO_PREFS_KEY = 'pickleStudioPrefs.v1';
 /* 저장 형식 버전 — 2 = 자막 한 줄 10자(띄어쓰기 포함), 3 = v46(사운드 보관함·오디오·세이프존·강조·워터마크),
-   4 = 제목 기본 y 를 상단 세이프존 아래로 내림(예은님 피드백 2026-12-15). */
-export const STUDIO_SETTINGS_VERSION = 4;
+   4 = 제목 기본 y 를 상단 세이프존 아래로 내림(예은님 피드백 2026-12-15),
+   5 = 자막 기본 y 를 하단 세이프존(틱톡 70%) 위로 올림 + 원클릭 자동편집 옵션(2026-12-15 최예은 님 확정). */
+export const STUDIO_SETTINGS_VERSION = 5;
 
 /* ── 제목 상단 안전선 ──
    예은님 피드백(2026-12-15): 기본 제목이 릴스·틱톡·클립 상단 UI 밴드(빨간 영역)에 걸린다.
@@ -26,6 +27,15 @@ export const TITLE_TOP_SAFE_GAP_PCT = 1.5;
 /* 제목 세로 중심 기본값 — 두 줄·기본 크기(9%)에서 배경 박스 상단이 16~19% 에 앉고,
    한 줄일 때는 22.5% — 세이프존 상단(14%)과 충분히 떨어진다. */
 export const TITLE_DEFAULT_Y_PCT = 29;
+
+/* ── 자막 하단 안전선 ──
+   최예은 님 확정(v47 · 2026-12-15): 자막 기본 위치(yPct 74%)가 틱톡·릴스 하단 UI 밴드(틱톡 30%·릴스 28%·클립 26%)에
+   걸린다. 세이프존 3종 중 가장 높은 하단 여백 = 틱톡 30% → 70% 선. 그 위 2% 여유를 둔 68% 를
+   자막 배경 박스 **하단**의 상한으로 삼고, 기본 자막 중심은 64%(한 줄·기본 크기에서 박스 하단 ≈ 66.8%)로 둔다.
+   기본값·프리셋·미리보기·표지/렌더러가 모두 이 값을 쓴다. */
+export const CAPTION_BOTTOM_SAFE_PCT = Math.max(...SAFE_ZONES.map(z => Number(z.insetPct.bottom) || 0));  /* 30 — 틱톡 */
+export const CAPTION_BOTTOM_SAFE_GAP_PCT = 2;
+export const CAPTION_DEFAULT_Y_PCT = 64;
 
 /* 출력 규격 — 기본은 세로 4K(2160×3840). 브라우저 인코딩이 느린 기기에서는 1080×1920 권장 */
 export const OUTPUT_PRESETS = Object.freeze([
@@ -123,7 +133,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     safeMarginPct: 5,
     maxLines: 2
   },
-  /* 자막 스타일 — 흰 글씨 + 검정 테두리 · 한 줄 · 턱 바로 아래(74%) */
+  /* 자막 스타일 — 흰 글씨 + 검정 테두리 · 한 줄 · 하단 세이프존(틱톡 70%) 위 */
   caption: {
     font: DEFAULT_FONT,
     weight: 800,
@@ -139,10 +149,23 @@ export const DEFAULT_SETTINGS = Object.freeze({
     letterSpacingPct: 0,
     italic: false,
     align: 'center',
-    yPct: 74,
+    yPct: CAPTION_DEFAULT_Y_PCT,
     lineHeightPct: 1.2,
     safeMarginPct: 4,
     maxLines: 1
+  },
+  /* v47 — 원클릭 자동편집 · 로컬 VoiceStudio(100% 선택) */
+  autoedit: {
+    voiceStudioOn: false,                    /* 기본은 끔 — 원격 음성 서비스가 아니라 대표님 PC의 로컬 서버 */
+    voiceStudioUrl: 'http://localhost:8000',
+    voiceStudioVoice: '',                    /* 빈 값 = 서버 기본 음성 */
+    voiceStudioModel: '',                    /* 빈 값 = 서버 기본 모델 */
+    voiceStudioFormat: 'wav',                /* wav | mp3 */
+    keyword: '',                             /* 마지막으로 쓴 한 줄 키워드 */
+    motionCutOn: true,                       /* 말 없는 클립은 화면 움직임으로 핵심 컷 선별 */
+    tempoSnapOn: true,                       /* 컷 경계를 BGM 박자(없으면 120BPM)에 맞춤 */
+    cutSec: 2.2,                             /* 핵심 컷 길이(1.5~3초) */
+    keepRatio: 0.55                          /* 말 없는 클립에서 남길 비율 */
   },
   /* 대표님이 글로 준 지침 — 기본값과 함께 저장한다 */
   note: ''
@@ -256,6 +279,18 @@ export function normalizeSettings(src){
     emphasize: {
       color: color((s.emphasize || {}).color, d.emphasize.color)
     },
+    autoedit: {
+      voiceStudioOn: bool((s.autoedit || {}).voiceStudioOn, d.autoedit.voiceStudioOn),
+      voiceStudioUrl: String((s.autoedit || {}).voiceStudioUrl == null ? d.autoedit.voiceStudioUrl : s.autoedit.voiceStudioUrl).slice(0, 200),
+      voiceStudioVoice: String((s.autoedit || {}).voiceStudioVoice || '').slice(0, 80),
+      voiceStudioModel: String((s.autoedit || {}).voiceStudioModel || '').slice(0, 80),
+      voiceStudioFormat: ['wav', 'mp3'].includes((s.autoedit || {}).voiceStudioFormat) ? s.autoedit.voiceStudioFormat : d.autoedit.voiceStudioFormat,
+      keyword: String((s.autoedit || {}).keyword || '').slice(0, 200),
+      motionCutOn: bool((s.autoedit || {}).motionCutOn, d.autoedit.motionCutOn),
+      tempoSnapOn: bool((s.autoedit || {}).tempoSnapOn, d.autoedit.tempoSnapOn),
+      cutSec: clamp(num((s.autoedit || {}).cutSec, d.autoedit.cutSec), 1.5, 3),
+      keepRatio: clamp(num((s.autoedit || {}).keepRatio, d.autoedit.keepRatio), 0.2, 1)
+    },
     title: normalizeStyle(s.title, d.title),
     caption: normalizeStyle({ ...(s.caption || {}), emphasisColor: (s.caption || {}).emphasisColor || (s.emphasize || {}).color }, d.caption),
     note: String(s.note == null ? '' : s.note).slice(0, 2000)
@@ -285,6 +320,12 @@ export function loadSettings(storage){
     if (Number(j.v || 1) < STUDIO_SETTINGS_VERSION && Number(savedY) === 15){
       settings.title.yPct = DEFAULT_SETTINGS.title.yPct;
     }
+    /* v5 — 예전 자막 기본값(턱 아래 74%)을 들고 있던 저장값은 하단 세이프존(70%) 위 기본값으로 옮긴다.
+       대표님이 직접 다른 값을 고른 경우(74 가 아닌 값)는 손대지 않는다. */
+    const savedCapY = src && src.caption ? src.caption.yPct : undefined;
+    if (Number(j.v || 1) < STUDIO_SETTINGS_VERSION && Number(savedCapY) === 74){
+      settings.caption.yPct = DEFAULT_SETTINGS.caption.yPct;
+    }
     return { settings, saved: j.savedAt || null };
   } catch (e){
     return { settings: cloneSettings(), saved: null };
@@ -306,7 +347,7 @@ export function diffFromDefault(settings){
   const a = normalizeSettings(settings);
   const b = DEFAULT_SETTINGS;
   const out = [];
-  for (const sec of ['cuts', 'output', 'transcript', 'audio', 'cutsV46', 'watermark', 'emphasize', 'title', 'caption']){
+  for (const sec of ['cuts', 'output', 'transcript', 'audio', 'cutsV46', 'autoedit', 'watermark', 'emphasize', 'title', 'caption']){
     for (const k of Object.keys(b[sec])){
       if (JSON.stringify(a[sec][k]) !== JSON.stringify(b[sec][k])) out.push(`${sec}.${k}`);
     }
@@ -321,7 +362,7 @@ export function settingsLine(settings){
   const s = normalizeSettings(settings);
   const cut = [s.cuts.removePauses ? '쉼 제거' : '쉼 유지', s.cuts.removeBreaths ? '숨소리 제거' : '숨소리 유지'];
   const out = `세로 ${s.output.width}×${s.output.height} · ${s.output.fps}fps`;
-  const cap = `자막 ${s.caption.color} + ${s.caption.strokeColor} 테두리 · 한 줄 ${s.transcript.maxChars}자 · 턱 아래 ${Math.round(s.caption.yPct)}%`;
+  const cap = `자막 ${s.caption.color} + ${s.caption.strokeColor} 테두리 · 한 줄 ${s.transcript.maxChars}자 · 하단 세이프존 위 ${Math.round(s.caption.yPct)}%`;
   return `${cut.join(' · ')} · ${out} · ${cap}`;
 }
 
@@ -398,7 +439,7 @@ export function applyInstruction(text, settings){
       }
       if (/크게/.test(c)){ next.caption.sizePct = Math.min(20, next.caption.sizePct + 1); add('자막 크게'); }
       else if (/작게/.test(c)){ next.caption.sizePct = Math.max(2, next.caption.sizePct - 0.8); add('자막 작게'); }
-      if (/(턱|아래쪽|아래에|하단)/.test(c)){ next.caption.yPct = 74; add('자막 턱 아래'); }
+      if (/(턱|아래쪽|아래에|하단)/.test(c)){ next.caption.yPct = CAPTION_DEFAULT_Y_PCT; add('자막 하단 세이프존 위'); }
       if (/(테두리|외곽선)/.test(c)){ next.caption.strokePct = 7; next.caption.strokeColor = '#000000'; add('자막 검정 테두리'); }
     }
     if (/굵게|굵은|두껍게/.test(c)){ next.title.weight = 900; next.caption.weight = 900; add('굵게'); }

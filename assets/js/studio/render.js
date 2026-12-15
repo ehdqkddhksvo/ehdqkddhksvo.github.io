@@ -5,7 +5,7 @@
    · 좌표는 '기준 캔버스'(1080×1920)로 계산하고, 내보낼 때만 배율(예: 4K=×2)을 곱한다.
    ───────────────────────────────────────────────────────────── */
 import { layoutTextBlock, TEXT_REF } from './title-layout.js';
-import { TITLE_TOP_SAFE_PCT, TITLE_TOP_SAFE_GAP_PCT } from './defaults.js';
+import { TITLE_TOP_SAFE_PCT, TITLE_TOP_SAFE_GAP_PCT, CAPTION_BOTTOM_SAFE_PCT, CAPTION_BOTTOM_SAFE_GAP_PCT } from './defaults.js';
 import { fontFamily, FALLBACK_STACK, nearestWeight } from './fonts.js';
 
 /* 글자 폭 측정기 — 같은 ctx 로 재고, 같은 ctx 로 그리므로 DOM/캔버스가 같은 값을 쓴다 */
@@ -32,8 +32,9 @@ export function createMeasure(ctx, { family, weight }){
 
 /* 스타일 → 배치 계산
    titleTopSafe: 제목·자막 모두 상단 안전선(릴스 14% + 1.5%) 아래로 잡는다.
-   예은님 피드백(2026-12-15) — 미리보기·표지·내보내기가 같은 계산을 쓴다. */
-export function layoutFor(ctx, style, text, { width = TEXT_REF.w, height = TEXT_REF.h, maxLines, topSafePct = TITLE_TOP_SAFE_PCT, topSafeGapPct = TITLE_TOP_SAFE_GAP_PCT } = {}){
+   예은님 피드백(2026-12-15) — 미리보기·표지·내보내기가 같은 계산을 쓴다.
+   captionBottomSafe(최예은 님 확정 v47): 자막은 하단 안전선(틱톡 하단 30% → 70% 선 - 2% 여유) 위로 올린다. */
+export function layoutFor(ctx, style, text, { width = TEXT_REF.w, height = TEXT_REF.h, maxLines, topSafePct = TITLE_TOP_SAFE_PCT, topSafeGapPct = TITLE_TOP_SAFE_GAP_PCT, bottomSafePct = 0, bottomSafeGapPct = 0 } = {}){
   const family = fontFamily(style.font);
   const weight = nearestWeight(style.font, style.weight);
   const measure = createMeasure(ctx, { family, weight });
@@ -42,7 +43,16 @@ export function layoutFor(ctx, style, text, { width = TEXT_REF.w, height = TEXT_
     fontSizePct: style.sizePct, lineHeightPct: style.lineHeightPct, letterSpacingPct: style.letterSpacingPct,
     align: style.align, yPct: style.yPct, safeMarginPct: style.safeMarginPct, boxPadPct: style.boxPadPct,
     boxOn: style.boxOn, maxLines: maxLines || style.maxLines,
-    topSafePct, topSafeGapPct
+    topSafePct, topSafeGapPct, bottomSafePct, bottomSafeGapPct
+  });
+}
+
+/* 자막 전용 배치 — 상단·하단 안전선을 함께 지킨다(미리보기·표지·내보내기 공통) */
+export function layoutForCaption(ctx, style, text, opts = {}){
+  return layoutFor(ctx, style, text, {
+    ...opts,
+    bottomSafePct: opts.bottomSafePct == null ? CAPTION_BOTTOM_SAFE_PCT : opts.bottomSafePct,
+    bottomSafeGapPct: opts.bottomSafeGapPct == null ? CAPTION_BOTTOM_SAFE_GAP_PCT : opts.bottomSafeGapPct
   });
 }
 
@@ -180,7 +190,7 @@ export function drawSampleBackground(ctx, w, h, { mode = 'talk', t = 0, label = 
 }
 
 /* 인물 턱선 가이드 — 자막 기본 위치(턱 바로 아래)를 눈으로 맞출 때 */
-export function drawChinGuide(ctx, w, h, { yPct = 74, label = true } = {}){
+export function drawChinGuide(ctx, w, h, { yPct = 64, label = true } = {}){
   const y = h * yPct / 100;
   ctx.save();
   ctx.strokeStyle = 'rgba(255,209,102,0.75)';

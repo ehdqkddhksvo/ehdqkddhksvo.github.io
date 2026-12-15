@@ -9,7 +9,7 @@
      세이프존 가이드는 **여기서 그리지 않는다**(미리보기 전용 — 내보내기에 절대 넣지 않는다).
    ───────────────────────────────────────────────────────────── */
 import {
-  drawBackdrop, drawTextBlock, drawRichTextLine, layoutFor,
+  drawBackdrop, drawTextBlock, drawRichTextLine, layoutFor, layoutForCaption,
   drawWatermark, drawOverlayMedia, drawCtaCard, drawChromaVideo
 } from './render.js';
 import { chainFor, recordDest, resume, audioCtx } from './audiobus.js';
@@ -59,6 +59,39 @@ export function downloadText(text, name, mime = 'text/plain;charset=utf-8'){
 
 const wait = (ms) => new Promise(res => setTimeout(res, ms));
 
+/**
+ * 영상의 '다음 프레임이 그려질 때까지' 기다린다 — 반드시 끝난다(교차검수 P2).
+ * `requestVideoFrameCallback` 은 새 프레임이 제출될 때만 부르므로, 같은 위치에서 표지를 두 번째로
+ * 저장하면(currentTime 이 이미 그 자리라 seek 도 일어나지 않는다) 영영 오지 않아 표지 저장이 멈췄다.
+ *  · rVFC 가 오면 그 뒤 두 프레임(requestAnimationFrame 2회)만 기다린다.
+ *  · rVFC 가 없거나 `timeoutMs` 안에 오지 않으면 그대로 끝내고 **지금 프레임**을 그린다.
+ * @returns {Promise<'frame'|'raf'|'timeout'|'none'>} 어떻게 끝났는지(검증·로그용)
+ */
+export function nextVideoFrame(video, { timeoutMs = 700, rafMs = 160, raf = null } = {}){
+  const after = raf || (typeof requestAnimationFrame === 'function'
+    ? requestAnimationFrame
+    : (cb) => setTimeout(cb, 16));
+  if (!video) return Promise.resolve('none');
+  return new Promise(resolve => {
+    let done = false;
+    let timer = 0;
+    const finish = (how) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      resolve(how);
+    };
+    timer = setTimeout(() => finish('timeout'), Math.max(30, Number(timeoutMs) || 700));
+    const drawNow = (how) => after(() => after(() => finish(how)));
+    if (typeof video.requestVideoFrameCallback === 'function'){
+      try { video.requestVideoFrameCallback(() => drawNow('frame')); }
+      catch (e){ setTimeout(() => drawNow('raf'), 0); }
+    } else {
+      setTimeout(() => drawNow('raf'), Math.max(0, Number(rafMs) || 160));
+    }
+  });
+}
+
 function seek(video, t){
   return new Promise(resolve => {
     if (!video) return resolve();
@@ -97,7 +130,7 @@ export function createFrameRenderer(o = {}){
   const capCache = new Map();
   const captionLayout = (text) => {
     if (!text) return null;
-    if (!capCache.has(text)) capCache.set(text, layoutFor(ctx, o.captionStyle, text, { width, height, maxLines: 1 }));
+    if (!capCache.has(text)) capCache.set(text, layoutForCaption(ctx, o.captionStyle, text, { width, height, maxLines: 1 }));
     return capCache.get(text);
   };
   const keywords = (o.keywords || []).slice();
@@ -200,6 +233,7 @@ export async function exportProgram(o = {}){
   const hooked = [];
   const playing = [];
   const voiceChains = [];
+  let audioUsed = false;          /* 소리가 하나도 안 붙으면 오디오 트랙을 빼고 녹화한다(빈 오디오로 인코더가 멈추는 것 방지) */
 
   /* 원본 소리 — 클립마다 음량 자동 맞춤(-14 LUFS 근사)과 잡음 제거·게이트를 건다 */
   if (aDest && audio.mode !== 'replace' && audio.mode !== 'mute'){
@@ -236,6 +270,7 @@ export async function exportProgram(o = {}){
       }
       ch.gain.connect(aDest);
       hooked.push(ch.gain);
+      audioUsed = true;
     }
   }
 
@@ -246,6 +281,7 @@ export async function exportProgram(o = {}){
       ch.gain.gain.value = Math.max(0, Math.min(1, audio.voiceGain == null ? 1 : audio.voiceGain));
       ch.gain.connect(aDest);
       hooked.push(ch.gain);
+      audioUsed = true;
     }
   }
 
@@ -259,10 +295,11 @@ export async function exportProgram(o = {}){
       if (s.duck) scheduleDucking(ch.gain.gain, s.spans || [], { depthDb: s.duckDb == null ? 9 : s.duckDb, duration: s.duration || 0, baseMs: s.baseMs || 0 });
       ch.gain.connect(aDest);
       hooked.push(ch.gain);
+      audioUsed = true;
     }
   }
 
-  const tracks = [...vStream.getVideoTracks(), ...(aDest ? aDest.stream.getAudioTracks() : [])];
+  const tracks = [...vStream.getVideoTracks(), ...(aDest && audioUsed ? aDest.stream.getAudioTracks() : [])];
   const stream = new MediaStream(tracks);
   const bitrate = Math.max(2_000_000, Math.min(24_000_000, Math.round(width * height * fps * 0.12)));
   const recorder = new MediaRecorder(stream, { mimeType: rec.mime, videoBitsPerSecond: bitrate });
@@ -395,22 +432,20 @@ export async function exportCover(o = {}){
   const height = o.height || 1920;
   const renderer = createFrameRenderer({ ...o, width, height });
   const video = o.video || null;
+  let frameHow = 'none';
   if (video){
     await seek(video, Math.max(0, Number(o.time) || 0));
     try { video.pause(); } catch (e){ /* */ }
-    /* seek 뒤 첫 프레임이 그려질 때까지 한두 프레임 기다린다(표지가 샘플 배경으로 나가지 않게) */
-    await new Promise(res => {
-      const done = () => requestAnimationFrame(() => requestAnimationFrame(() => res()));
-      if (typeof video.requestVideoFrameCallback === 'function') { try { video.requestVideoFrameCallback(() => done()); } catch (e){ setTimeout(done, 120); } }
-      else setTimeout(done, 160);
-    });
+    /* seek 뒤 첫 프레임이 그려질 때까지 한두 프레임 기다린다(표지가 샘플 배경으로 나가지 않게)
+       — rVFC 가 오지 않아도(nextVideoFrame 타임아웃) 지금 프레임을 그려 저장이 멈추지 않는다 */
+    frameHow = await nextVideoFrame(video, { timeoutMs: 700 });
   }
   renderer.drawFrame(video, Math.max(0, Number(o.time) || 0), { zoom: 1 });
   const blob = await new Promise((resolve, reject) => {
     try { renderer.canvas.toBlob(b => (b ? resolve(b) : reject(new Error('PNG 를 만들지 못했습니다'))), 'image/png'); }
     catch (e){ reject(e); }
   });
-  return { blob, width, height, time: Math.round((Number(o.time) || 0) * 10) / 10, size: blob.size };
+  return { blob, width, height, time: Math.round((Number(o.time) || 0) * 10) / 10, size: blob.size, frame: frameHow };
 }
 
 /* 내보내기 한계 안내 — 화면과 보고서에 같은 문장 */

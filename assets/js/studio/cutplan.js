@@ -46,14 +46,22 @@ export function complementRanges(ranges, duration){
  * @param {{start:number,end:number,kind:string}[]} o.segments  소리 분석 결과(초)
  * @param {number} o.duration  원본 길이(초)
  * @param {object} o.cuts  { removePauses, removeBreaths, leadMs, tailMs, minGapMs }
+ * @param {{start:number,end:number}[]} o.preserve  소리와 상관없이 남길 구간(프로그램 타임라인) —
+ *        말소리가 없는 클립은 소리 기준으로 잘라내면 통째로 사라진다(v47 교차검수 P1).
+ *        화면 모션으로 고른 핵심 컷은 부르는 쪽(restrictKeepToHighlights)이 다시 좁힌다.
  */
-export function buildCutPlan({ segments = [], duration = 0, cuts = {} } = {}){
+export function buildCutPlan({ segments = [], duration = 0, cuts = {}, preserve = [] } = {}){
   const total = Math.max(0, num(duration, 0));
   const removePauses = cuts.removePauses !== false;
   const removeBreaths = cuts.removeBreaths !== false;
   const lead = clamp(num(cuts.leadMs, 80), 0, 1000) / 1000;
   const tail = clamp(num(cuts.tailMs, 120), 0, 2000) / 1000;
   const minGap = clamp(num(cuts.minGapMs, 90), 0, 1000) / 1000;
+  const kept = mergeRanges((preserve || [])
+    .filter(r => r && Number.isFinite(r.start) && Number.isFinite(r.end))
+    .map(r => ({ start: Math.max(0, Math.min(r.start, total)), end: Math.max(0, Math.min(r.end, total)) })), 0)
+    .filter(r => r.end - r.start > 0.01);
+  const preservedSec = round(kept.reduce((n, r) => n + (r.end - r.start), 0));
 
   if (!total) return { duration: 0, keep: [], removed: [], stats: emptyStats() };
 
@@ -63,7 +71,7 @@ export function buildCutPlan({ segments = [], duration = 0, cuts = {} } = {}){
       duration: total,
       keep: [{ start: 0, end: total }],
       removed: [],
-      stats: { ...emptyStats(), keepSec: total, savedSec: 0, cutCount: 0 }
+      stats: { ...emptyStats(), keepSec: total, savedSec: 0, cutCount: 0, preservedSec }
     };
   }
 
@@ -78,14 +86,15 @@ export function buildCutPlan({ segments = [], duration = 0, cuts = {} } = {}){
       duration: total,
       keep: [{ start: 0, end: total }],
       removed: [],
-      stats: { ...emptyStats(), keepSec: total, savedSec: 0, cutCount: 0, noSpeech: true }
+      stats: { ...emptyStats(), keepSec: total, savedSec: 0, cutCount: 0, noSpeech: true, preservedSec }
     };
   }
   const padded = speech.map(s => ({
     start: Math.max(0, s.start - lead),
     end: Math.min(total, s.end + tail)
   }));
-  const keep = mergeRanges(padded, minGap * 1000);
+  /* 남길 구간(말한 구간) + 소리와 상관없이 남길 구간(말 없는 클립) */
+  const keep = mergeRanges([...padded, ...kept], minGap * 1000);
   const removed = complementRanges(keep, total);
   const keepSec = keep.reduce((n, r) => n + (r.end - r.start), 0);
   const breathCount = (segments || []).filter(s => s.kind === 'breath').length;
@@ -102,6 +111,7 @@ export function buildCutPlan({ segments = [], duration = 0, cuts = {} } = {}){
       noSpeech: false,
       breathCount,
       speechCount: speech.length,
+      preservedSec,
       ratio: total ? round(keepSec / total) : 0
     }
   };
@@ -311,7 +321,7 @@ export function titleDrawtext(title, W, H){
 export function ffmpegSubtitleCommand({ srtName = '자막.srt', inName = '편집본.mp4', outName = '편집본+자막.mp4', caption, output } = {}){
   const H = Math.round(num((output || {}).height, 3840));
   const size = Math.round(num((caption || {}).sizePct, 4.6) / 100 * H);
-  const marginV = Math.round((1 - num((caption || {}).yPct, 74) / 100) * H);
+  const marginV = Math.round((1 - num((caption || {}).yPct, 64) / 100) * H);
   const style = `FontName=Pretendard,Fontsize=${size},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=${Math.max(1, Math.round(size * 0.07))},Alignment=2,MarginV=${marginV}`;
   return `ffmpeg -y -i "${inName}" -vf "subtitles=${srtName}:force_style='${style}'" -c:a copy "${outName}"`;
 }
@@ -335,12 +345,16 @@ export function planJson(o = {}){
     srt: o.srt || '',
     title: o.title || null,
     output: o.output || null,
+    /* v47 — 원클릭 자동편집 초안(키워드·대본 요약)과 음성 싱크 정보 */
+    auto: o.auto || null,
+    voice: o.voice || null,
     ffmpeg: o.ffmpeg || '',
     ffmpegSubtitles: o.ffmpegSubtitles || '',
     limits: [
       '브라우저 안에서 만드는 완성본은 MediaRecorder 가 지원하는 형식(대부분 WebM)입니다. MP4(H.264)는 브라우저가 지원할 때만 저장됩니다.',
       '세로 4K(2160×3840)는 실시간 인코딩이라 기기에 따라 프레임이 떨어질 수 있습니다. 정확한 4K는 이 JSON/FFmpeg 명령으로 PC·서버에서 만드세요.',
-      '자동 전사는 브라우저 안에서 소리 세기로 구간만 찾습니다. 글자 전사(Whisper)는 서버가 필요해 대본·Web Speech·직접 입력으로 채웁니다.'
+      '자동 전사는 브라우저 안에서 소리 세기로 구간만 찾습니다. 글자 전사(Whisper)는 서버가 필요해 대본·Web Speech·직접 입력으로 채웁니다.',
+      ...(o.voice ? ['올린 음성·로컬 VoiceStudio 음성은 이 FFmpeg 명령에 자동으로 들어가지 않습니다 — -i 음성파일 과 amix 로 직접 넣으세요.'] : [])
     ]
   };
 }

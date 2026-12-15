@@ -13,7 +13,9 @@ function nowSec(){ return performance.now() / 1000; }
 
 /* 오디오 파일 → 정확한 파형(빠름) */
 export async function analyzeAudioFile(file, { onProgress } = {}){
-  const ctx = new AC()();
+  const Ctor = AC();
+  if (!Ctor) throw new Error('이 브라우저는 Web Audio 를 지원하지 않습니다');
+  const ctx = new Ctor();
   try {
     const buf = await file.arrayBuffer();
     const audio = await ctx.decodeAudioData(buf.slice(0));
