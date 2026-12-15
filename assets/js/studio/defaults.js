@@ -1,0 +1,293 @@
+/* ─────────────────────────────────────────────────────────────
+   studio/defaults.js — 컷편집 지침 기본값 · 제목/자막 스타일 기본값 (순수 함수 + 저장)
+   대표님 지시(2026-12-15 #132):
+     "컷편집 기본값: 문장 사이 쉼은 완전히 제거, 숨소리 제거, 출력은 세로 4K,
+      폰트는 굵고 읽기 쉬운 한글 폰트, 제목은 크게·기울임,
+      자막은 흰 글씨 + 검정 테두리, 한 줄씩, 인물 턱 바로 아래.
+      내가 따로 지침을 주면 그걸 기본값으로 저장해줘."
+   → 이 파일의 DEFAULT_SETTINGS 가 그 기본값이고, 화면의 '기본값으로 저장' 은
+     localStorage(STUDIO_KEY)에 같은 모양으로 남긴다. '기본값 복원' 은 저장을 지운다.
+   ───────────────────────────────────────────────────────────── */
+
+export const STUDIO_KEY = 'pickleStudioDefaults.v1';
+export const STUDIO_PREFS_KEY = 'pickleStudioPrefs.v1';
+
+/* 출력 규격 — 기본은 세로 4K(2160×3840). 브라우저 인코딩이 느린 기기에서는 1080×1920 권장 */
+export const OUTPUT_PRESETS = Object.freeze([
+  { id: '4k', label: '세로 4K · 2160×3840', w: 2160, h: 3840, note: '대표님 기본값 · 인코딩이 오래 걸립니다' },
+  { id: '1080', label: '세로 FHD · 1080×1920', w: 1080, h: 1920, note: '휴대폰에서 가장 빠름' },
+  { id: '720', label: '세로 HD · 720×1280', w: 720, h: 1280, note: '미리보기·저사양' }
+]);
+
+export const DEFAULT_FONT = 'pretendard';
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  version: 1,
+  /* 컷편집 지침 — 화면에서 바꾸면 그 값이 편집에 바로 쓰인다 */
+  cuts: {
+    removePauses: true,      /* 문장 사이 쉼 완전히 제거 */
+    removeBreaths: true,     /* 숨소리 제거 */
+    leadMs: 80,              /* 말 시작 앞 여유 */
+    tailMs: 120,             /* 말 끝 뒤 여유 */
+    minGapMs: 90             /* 이보다 짧은 틈은 붙인다 */
+  },
+  output: {
+    preset: '4k',
+    width: 2160,
+    height: 3840,
+    fps: 30,
+    format: 'auto'           /* auto = 브라우저가 mp4 되면 mp4, 아니면 webm */
+  },
+  transcript: {
+    mode: 'auto',            /* auto = 대본 없으면 자동 전사 · script = 대본 있으면 교정 */
+    maxChars: 16,            /* 자막 한 줄 글자 수 */
+    minCaptionMs: 600
+  },
+  /* 제목 스타일 — 크게 · 기울임(대표님 기본값) */
+  title: {
+    font: DEFAULT_FONT,
+    weight: 900,
+    sizePct: 9,
+    color: '#FFFFFF',
+    strokeColor: '#000000',
+    strokePct: 0,
+    boxOn: true,
+    boxColor: '#000000',
+    boxOpacity: 0.38,
+    boxPadPct: 30,
+    letterSpacingPct: -1.5,
+    italic: true,
+    align: 'center',
+    yPct: 15,
+    lineHeightPct: 1.14,
+    safeMarginPct: 5,
+    maxLines: 2
+  },
+  /* 자막 스타일 — 흰 글씨 + 검정 테두리 · 한 줄 · 턱 바로 아래(74%) */
+  caption: {
+    font: DEFAULT_FONT,
+    weight: 800,
+    sizePct: 4.6,
+    color: '#FFFFFF',
+    strokeColor: '#000000',
+    strokePct: 7,
+    boxOn: false,
+    boxColor: '#000000',
+    boxOpacity: 0.3,
+    boxPadPct: 22,
+    letterSpacingPct: 0,
+    italic: false,
+    align: 'center',
+    yPct: 74,
+    lineHeightPct: 1.2,
+    safeMarginPct: 4,
+    maxLines: 1
+  },
+  /* 대표님이 글로 준 지침 — 기본값과 함께 저장한다 */
+  note: ''
+});
+
+/* 스타일 항목별 허용 범위(벗어난 값은 잘라 넣는다) */
+export const STYLE_RANGES = Object.freeze({
+  sizePct: [2, 20],
+  strokePct: [0, 30],
+  boxOpacity: [0, 1],
+  boxPadPct: [0, 100],
+  letterSpacingPct: [-20, 40],
+  yPct: [0, 100],
+  lineHeightPct: [0.8, 2.4],
+  safeMarginPct: [0, 15],
+  weight: [100, 900]
+});
+
+export const ALIGNS = Object.freeze(['left', 'center', 'right']);
+export const ALIGN_LABEL = Object.freeze({ left: '왼쪽', center: '가운데', right: '오른쪽' });
+
+const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+const bool = (v, d) => (typeof v === 'boolean' ? v : d);
+const color = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : d);
+const fontId = (v, d) => (typeof v === 'string' && v ? v : d);
+
+function normalizeStyle(src, base){
+  const s = src && typeof src === 'object' ? src : {};
+  const out = {};
+  for (const [k, v] of Object.entries(base)){
+    if (typeof v === 'boolean') out[k] = bool(s[k], v);
+    else if (k === 'color' || k === 'strokeColor' || k === 'boxColor') out[k] = color(s[k], v);
+    else if (k === 'align') out[k] = ALIGNS.includes(s[k]) ? s[k] : v;
+    else if (k === 'font') out[k] = fontId(s[k], v);
+    else if (k === 'maxLines') out[k] = clamp(Math.round(num(s[k], v)), 1, 2);
+    else if (Array.isArray(STYLE_RANGES[k])) out[k] = clamp(num(s[k], v), STYLE_RANGES[k][0], STYLE_RANGES[k][1]);
+    else out[k] = num(s[k], v);
+  }
+  return out;
+}
+
+/* 어떤 모양이 들어와도 화면이 기대하는 완전한 설정으로 만든다 */
+export function normalizeSettings(src){
+  const s = src && typeof src === 'object' ? src : {};
+  const d = DEFAULT_SETTINGS;
+  const cuts = s.cuts && typeof s.cuts === 'object' ? s.cuts : {};
+  const output = s.output && typeof s.output === 'object' ? s.output : {};
+  const tr = s.transcript && typeof s.transcript === 'object' ? s.transcript : {};
+  const preset = OUTPUT_PRESETS.find(p => p.id === output.preset) || OUTPUT_PRESETS[0];
+  const width = Math.round(clamp(num(output.width, preset.w), 240, 4320));
+  const height = Math.round(clamp(num(output.height, preset.h), 240, 7680));
+  return {
+    version: num(s.version, d.version),
+    cuts: {
+      removePauses: bool(cuts.removePauses, d.cuts.removePauses),
+      removeBreaths: bool(cuts.removeBreaths, d.cuts.removeBreaths),
+      leadMs: clamp(num(cuts.leadMs, d.cuts.leadMs), 0, 1000),
+      tailMs: clamp(num(cuts.tailMs, d.cuts.tailMs), 0, 2000),
+      minGapMs: clamp(num(cuts.minGapMs, d.cuts.minGapMs), 0, 1000)
+    },
+    output: {
+      preset: preset.id,
+      width,
+      height,
+      fps: clamp(Math.round(num(output.fps, d.output.fps)), 12, 60),
+      format: ['auto', 'mp4', 'webm'].includes(output.format) ? output.format : 'auto'
+    },
+    transcript: {
+      mode: tr.mode === 'script' ? 'script' : 'auto',
+      maxChars: clamp(Math.round(num(tr.maxChars, d.transcript.maxChars)), 6, 30),
+      minCaptionMs: clamp(num(tr.minCaptionMs, d.transcript.minCaptionMs), 200, 3000)
+    },
+    title: normalizeStyle(s.title, d.title),
+    caption: normalizeStyle(s.caption, d.caption),
+    note: String(s.note == null ? '' : s.note).slice(0, 2000)
+  };
+}
+
+export function cloneSettings(src = DEFAULT_SETTINGS){
+  return JSON.parse(JSON.stringify(normalizeSettings(src)));
+}
+
+/* 저장된 기본값 읽기 — 저장이 없거나 깨졌으면 기본값 */
+export function loadSettings(storage){
+  try {
+    const raw = storage && storage.getItem(STUDIO_KEY);
+    if (!raw) return { settings: cloneSettings(), saved: null };
+    const j = JSON.parse(raw);
+    return { settings: normalizeSettings(j.settings || j), saved: j.savedAt || null };
+  } catch (e){
+    return { settings: cloneSettings(), saved: null };
+  }
+}
+
+export function saveSettings(storage, settings, at = Date.now()){
+  const payload = { v: 1, savedAt: new Date(at).toISOString(), settings: normalizeSettings(settings) };
+  try { storage && storage.setItem(STUDIO_KEY, JSON.stringify(payload)); } catch (e){ /* 저장 공간 없음 */ }
+  return payload;
+}
+
+export function clearSettings(storage){
+  try { storage && storage.removeItem(STUDIO_KEY); } catch (e){ /* */ }
+}
+
+/* 기본값과 다른 항목만 — '저장하면 무엇이 바뀌는지' 화면에 보여 준다 */
+export function diffFromDefault(settings){
+  const a = normalizeSettings(settings);
+  const b = DEFAULT_SETTINGS;
+  const out = [];
+  for (const sec of ['cuts', 'output', 'transcript', 'title', 'caption']){
+    for (const k of Object.keys(b[sec])){
+      if (JSON.stringify(a[sec][k]) !== JSON.stringify(b[sec][k])) out.push(`${sec}.${k}`);
+    }
+  }
+  if (a.note !== b.note) out.push('note');
+  return out;
+}
+
+/* 지침 한 줄 — 계획 JSON·화면 요약에 같은 문장을 쓴다 */
+export function settingsLine(settings){
+  const s = normalizeSettings(settings);
+  const cut = [s.cuts.removePauses ? '쉼 제거' : '쉼 유지', s.cuts.removeBreaths ? '숨소리 제거' : '숨소리 유지'];
+  const out = `세로 ${s.output.width}×${s.output.height} · ${s.output.fps}fps`;
+  const cap = `자막 ${s.caption.color} + ${s.caption.strokeColor} 테두리 · 한 줄 ${s.transcript.maxChars}자 · 턱 아래 ${Math.round(s.caption.yPct)}%`;
+  return `${cut.join(' · ')} · ${out} · ${cap}`;
+}
+
+/* 글자 크기 자동 축소 안내 — 화면·보고서에 같은 문구 */
+export function shrinkNote(layout){
+  if (!layout || !layout.ok) return '';
+  if (layout.autoShrunk) return `화면/박스 안에 넣으려고 두 줄을 같은 비율(${Math.round(layout.scale * 100)}%)로 줄였습니다`;
+  return '';
+}
+
+/* ─────────────────────────────────────────────────────────────
+   내가 준 지침 문장 → 설정 (2026-12-15 #132 "내 지침대로 편집해줘")
+   자유 문장을 전부 이해하지는 않는다. 아래 표현만 알아듣고, 알아들은 항목을 그대로 돌려준다.
+   ───────────────────────────────────────────────────────────── */
+const COLOR_WORDS = [
+  { re: /노란|노랑|옐로/, hex: '#FFD166', name: '노란' },
+  { re: /흰|하양|화이트/, hex: '#FFFFFF', name: '흰' },
+  { re: /검정|검은|블랙/, hex: '#000000', name: '검정' },
+  { re: /빨간|빨강|레드/, hex: '#E4572E', name: '빨간' },
+  { re: /파란|파랑|블루/, hex: '#3B82F6', name: '파란' },
+  { re: /초록|녹색|그린/, hex: '#22C55E', name: '초록' }
+];
+
+export function applyInstruction(text, settings){
+  const src = normalizeSettings(settings);
+  const next = JSON.parse(JSON.stringify(src));
+  const t = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  if (!t) return { settings: next, applied: [], understood: 0 };
+  /* 지침을 '쉼은 남기고 / 숨소리는 없애줘' 처럼 토막내어, 같은 토막 안의 낱말끼리 짝짓는다 */
+  const raw = t.split(/(?:고|며|,|\.|·|;|\n)\s*/).map(c => c.trim()).filter(Boolean);
+  /* 주어(제목·자막·쉼…)가 없는 토막은 앞 토막에 붙인다 — "제목은 기울이지 말고 크게" 의 '크게' */
+  const SUBJECT = /쉼|쉬는|정적|무음|숨 ?소리|숨소리|제목|자막|4k|1080|720|출력|굵게|굵은|영상/i;
+  const clauses = [];
+  for (const c of raw){
+    if (clauses.length && !SUBJECT.test(c)) clauses[clauses.length - 1] += ' ' + c;
+    else clauses.push(c);
+  }
+  const applied = [];
+  const seen = new Set();
+  const add = (line) => { if (!seen.has(line)){ seen.add(line); applied.push(line); } };
+  const OFF = /(없애|없에|제거|빼|지워|커트|삭제)/;
+  const ON = /(유지|남겨|남기|살려|그대로|안 ?빼)/;
+
+  for (const c of clauses){
+    if (/쉼|쉬는|정적|무음/.test(c)){
+      if (OFF.test(c)){ next.cuts.removePauses = true; add('쉼 제거'); }
+      else if (ON.test(c)){ next.cuts.removePauses = false; add('쉼 유지'); }
+    }
+    if (/숨소리|숨 ?소리/.test(c)){
+      if (OFF.test(c)){ next.cuts.removeBreaths = true; add('숨소리 제거'); }
+      else if (ON.test(c)){ next.cuts.removeBreaths = false; add('숨소리 유지'); }
+    }
+    if (/4k|2160/i.test(c)){ next.output = { ...next.output, preset: '4k', width: 2160, height: 3840 }; add('세로 4K'); }
+    else if (/1080|fhd|풀hd/i.test(c)){ next.output = { ...next.output, preset: '1080', width: 1080, height: 1920 }; add('세로 1080'); }
+    else if (/720/i.test(c)){ next.output = { ...next.output, preset: '720', width: 720, height: 1280 }; add('세로 720'); }
+    const chars = c.match(/(\d{1,2})\s*자/);
+    if (chars && /자막/.test(c)){
+      const n = clamp(Number(chars[1]), 6, 30);
+      next.transcript.maxChars = n;
+      add(`자막 한 줄 ${n}자`);
+    }
+    if (/제목/.test(c)){
+      for (const col of COLOR_WORDS){
+        if (col.re.test(c)){ next.title.color = col.hex; add(`제목 ${col.name} 글씨`); break; }
+      }
+      if (/(기울이지|기울임 ?없|똑바로|반듯)/.test(c)){ next.title.italic = false; add('제목 기울임 없음'); }
+      else if (/(기울|이탤릭)/.test(c)){ next.title.italic = true; add('제목 기울임'); }
+      if (/크게/.test(c)){ next.title.sizePct = Math.max(next.title.sizePct, 11); add('제목 크게'); }
+      else if (/작게/.test(c)){ next.title.sizePct = Math.min(next.title.sizePct, 6.5); add('제목 작게'); }
+    }
+    if (/자막/.test(c)){
+      for (const col of COLOR_WORDS){
+        if (col.re.test(c)){ next.caption.color = col.hex; add(`자막 ${col.name} 글씨`); break; }
+      }
+      if (/크게/.test(c)){ next.caption.sizePct = Math.min(20, next.caption.sizePct + 1); add('자막 크게'); }
+      else if (/작게/.test(c)){ next.caption.sizePct = Math.max(2, next.caption.sizePct - 0.8); add('자막 작게'); }
+      if (/(턱|아래쪽|아래에|하단)/.test(c)){ next.caption.yPct = 74; add('자막 턱 아래'); }
+      if (/(테두리|외곽선)/.test(c)){ next.caption.strokePct = 7; next.caption.strokeColor = '#000000'; add('자막 검정 테두리'); }
+    }
+    if (/굵게|굵은|두껍게/.test(c)){ next.title.weight = 900; next.caption.weight = 900; add('굵게'); }
+  }
+  next.note = String(text || '').slice(0, 2000);
+  return { settings: next, applied: [...new Set(applied)], understood: new Set(applied).size };
+}

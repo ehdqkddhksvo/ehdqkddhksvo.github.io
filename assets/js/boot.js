@@ -12,7 +12,7 @@ import { releaseAll, clearCache, activeCount, activeKeys, stats } from './core/s
 import './core/office.js';
 import { toast } from './ui/toast.js';
 
-const APP_VER = '43';
+const APP_VER = '45';
 const $ = s => document.querySelector(s);
 const state = { user: null, route: null, view: null, sdkError: '', sdkReady: false, lastVer: '' };
 
@@ -32,6 +32,7 @@ function toggleTheme(){ applyTheme(themeNow() === 'dark' ? 'light' : 'dark'); }
 export function parseHash(hash){
   const h = String(hash || '').replace(/^#/, '');
   if (/^\/chat\/?$/.test(h)) return { name: 'chat' };
+  if (/^\/studio\/?$/.test(h)) return { name: 'studio' };   /* v45 — 영상 편집 공간 */
   const m = h.match(/^\/a\/([a-z]+)(?:\/([a-z0-9-]+))?\/?$/i);
   if (m) return { name: 'area', area: m[1].toLowerCase(), tab: (m[2] || '').toLowerCase() };
   return { name: 'home' };
@@ -61,6 +62,7 @@ function syncHomeBtn(route){
 
 function hrefFor(route){
   if (route.name === 'chat') return '#/chat';
+  if (route.name === 'studio') return '#/studio';
   if (route.name === 'area') return '#/a/' + route.area + (route.tab ? '/' + route.tab : '');
   return '#/';
 }
@@ -198,6 +200,7 @@ async function doRender(){
   let mod;
   try {
     if (route.name === 'chat') mod = await import('./views/chat.js');
+    else if (route.name === 'studio') mod = await import('./views/studio.js?v=' + APP_VER);
     else mod = route.name === 'area' ? await import('./views/area.js') : await import('./views/briefing.js');
   } catch (e) {
     main.innerHTML = `<div class="state error"><span class="k">화면을 불러오지 못했습니다</span><p>${String(e.message || e)}</p></div>`;

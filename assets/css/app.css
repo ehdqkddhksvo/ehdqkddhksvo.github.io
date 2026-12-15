@@ -811,6 +811,19 @@ html[data-theme="dark"] .club-drop{color:#8FD3B6}
 html[data-theme="dark"] .hqcard .hqi{background:color-mix(in srgb,var(--ac) 34%,var(--card))}
 html[data-theme="dark"] .hqcard .hqi svg{stroke:#EAF0EA}
 .hqcard .hqn{font:800 12.5px/1.2 var(--font);letter-spacing:-.01em;text-align:center;word-break:keep-all}
+/* v45 — 영상 편집 공간 입구(홈 4개 카드 아래 한 줄). 게시·예약 없음 */
+.studioentry{display:flex;align-items:center;gap:10px;width:100%;margin:9px 0 0;padding:10px 12px;min-height:56px;
+  border:1px solid var(--line);border-radius:var(--r);background:var(--card);color:var(--text);text-align:left;
+  box-shadow:var(--shadow)}
+.studioentry:active{transform:scale(.995)}
+.studioentry .stsi{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:11px;
+  background:color-mix(in srgb,var(--content) 45%,var(--card));flex:0 0 auto}
+.studioentry .stsi svg{width:20px;height:20px;fill:none;stroke:var(--dg-900);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+html[data-theme="dark"] .studioentry .stsi svg{stroke:#EAF0EA}
+.studioentry .stst{display:grid;gap:1px;min-width:0;flex:1}
+.studioentry .stst b{font:800 12.5px/1.25 var(--font)}
+.studioentry .stst span{font-size:10.5px;color:var(--muted);line-height:1.4}
+.studioentry .stsgo{margin-left:auto;color:var(--muted);font-size:18px;line-height:1}
 
 .bri{margin:12px 0 0}
 .bri-cap{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 2px 6px}

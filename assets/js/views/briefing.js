@@ -55,6 +55,7 @@ function html(ui, ctx){
   const counts = { important: important.length, confirm: b.confirm.length, results: b.results.length };
   return `
     <div class="hq4" data-cards>${AREAS.map(a => card(a)).join('')}</div>
+    ${studioEntry()}
     ${ctx.user ? '' : signin(ctx)}
     <section class="bri" aria-label="오늘 브리핑">
       <p class="bri-cap"><span>오늘 브리핑</span><span class="bri-time">${ctx.user ? esc(hhmm(Date.now())) + ' 기준' : '로그인 필요'}</span></p>
@@ -67,6 +68,16 @@ function signin(ctx){
     <p>업무·매출·원고는 허용된 구글 계정으로만 열립니다.</p>
     <button class="btn primary" type="button" data-login>Google 로그인</button>
   </div>`;
+}
+
+/* 영상 편집 공간 입구 — 2026-12-15 대표님 지시(#132).
+   4개 영역 카드와 섞이지 않게 카드 아래에 한 줄로 둔다(게시·예약 없음). */
+function studioEntry(){
+  return `<button class="studioentry" type="button" data-studio>
+    <span class="stsi" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 8v8l-5-2.5z"/></svg></span>
+    <span class="stst"><b>영상 편집 공간</b><span>토킹헤드 · 브이로그·나레이션 — 영상을 넣으면 지침대로 편집 · 게시·예약 없음</span></span>
+    <span class="stsgo" aria-hidden="true">›</span>
+  </button>`;
 }
 
 /* 정사각형 카드 — 아이콘·제목만 가운데 정렬. 상태 배지·설명·탭 수 없음. */
@@ -111,6 +122,9 @@ function row(r, counts, ui, ctx, b, important){
 function wire(el, ui, ctx){
   el.querySelectorAll('[data-login]').forEach(b => b.addEventListener('click', () => {
     document.getElementById('authBtn')?.click();
+  }));
+  el.querySelectorAll('[data-studio]').forEach(b => b.addEventListener('click', () => {
+    ctx.navigate({ name: 'studio' });
   }));
   el.querySelectorAll('[data-area]').forEach(b => b.addEventListener('click', () => {
     if (!ctx.user){ ctx.toast('로그인하면 영역이 열립니다'); document.getElementById('authBtn')?.click(); return; }

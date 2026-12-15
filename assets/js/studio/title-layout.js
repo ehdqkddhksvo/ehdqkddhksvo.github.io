@@ -1,0 +1,176 @@
+/* ─────────────────────────────────────────────────────────────
+   studio/title-layout.js — 제목·자막 글자 배치 계산 (순수 함수)
+   대표님 지시(2026-12-15 #132) 그대로:
+     · 제목 두 줄은 글자 크기를 바꿀 때 같은 크기로 같이 커진다 → 두 줄이 fontSize 하나를 공유한다.
+     · 배경 박스는 줄마다 따라가지 않고 가장 긴 줄 기준 하나의 직사각형 → 박스는 rect 하나.
+     · 글씨가 박스나 화면(안전 여백) 밖으로 삐져나오면 두 줄을 같은 비율로 줄여 넣는다 → 같은 배율.
+   DOM 없이 테스트하려고 글자 폭은 measure(text, {fontSize, letterSpacing}) 로 주입받는다.
+   좌표 단위는 '기준 캔버스'(TEXT_REF = 1080×1920) px 이고, 미리보기·내보내기는 배율만 곱한다.
+   ───────────────────────────────────────────────────────────── */
+
+export const TEXT_REF = Object.freeze({ w: 1080, h: 1920 });
+
+const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+
+/* 줄 나누기 — 빈 줄은 버리고, 최대 줄 수까지만 (제목 2줄 · 자막 1줄) */
+export function normalizeLines(input, maxLines = 2){
+  const raw = Array.isArray(input)
+    ? input
+    : String(input == null ? '' : input).split(/\r?\n/);
+  const out = [];
+  for (const r of raw){
+    const t = String(r == null ? '' : r).replace(/\s+/g, ' ').trim();
+    if (!t) continue;
+    out.push(t);
+    if (out.length >= Math.max(1, maxLines)) break;
+  }
+  return out;
+}
+
+/* 계단식 축소 — 폭이 fontSize 에 정확히 비례하지 않는 폰트(힌팅·커닝)도 들어오도록 반복 계산 */
+const SHRINK_STEPS = 10;
+
+/**
+ * 글자 블록 하나(제목 또는 자막)를 배치한다.
+ * @param {object} o
+ * @param {string[]|string} o.lines         줄 목록(또는 '\n' 포함 문자열)
+ * @param {number} o.width                  캔버스 폭(기준 px)
+ * @param {number} o.height                 캔버스 높이(기준 px)
+ * @param {(text:string, m:{fontSize:number,letterSpacing:number})=>number} o.measure  글자 폭 측정
+ * @param {number} o.fontSizePct            글자 크기 — 캔버스 높이의 %
+ * @param {number} o.lineHeightPct          줄 높이 — 글자 크기의 배수
+ * @param {number} o.letterSpacingPct       자간 — 글자 크기의 %
+ * @param {'left'|'center'|'right'} o.align 정렬(박스 위치도 함께 정렬)
+ * @param {number} o.yPct                   블록 세로 중심 — 캔버스 높이의 %
+ * @param {number} o.safeMarginPct          안전 여백 — 캔버스 폭의 %
+ * @param {number} o.boxPadPct              배경 박스 여백 — 글자 크기의 %
+ * @param {boolean} o.boxOn                 배경 박스 사용
+ * @param {number} o.maxLines               최대 줄 수
+ * @param {boolean} o.shrink                화면·박스 밖으로 나가면 같은 비율로 줄인다
+ * @param {number} o.minFontPct             자동 축소 하한 — 캔버스 높이의 %
+ */
+export function layoutTextBlock(o = {}){
+  const W = Math.max(1, num(o.width, TEXT_REF.w));
+  const H = Math.max(1, num(o.height, TEXT_REF.h));
+  const maxLines = Math.max(1, Math.round(num(o.maxLines, 2)));
+  const lines = normalizeLines(o.lines, maxLines);
+  const align = ['left', 'center', 'right'].includes(o.align) ? o.align : 'center';
+  const yPct = clamp(num(o.yPct, 15), 0, 100);
+  const safeMarginPct = clamp(num(o.safeMarginPct, 5), 0, 20);
+  const boxOn = o.boxOn !== false;
+  const boxPadPct = clamp(num(o.boxPadPct, 28), 0, 120);
+  const lineHeightPct = clamp(num(o.lineHeightPct, 1.15), 0.8, 3);
+  const fontSizePct = clamp(num(o.fontSizePct, 9), 0.5, 40);
+  const letterSpacingPct = clamp(num(o.letterSpacingPct, 0), -20, 40);
+  const minFontPct = clamp(num(o.minFontPct, 1.2), 0.2, 40);
+  const shrink = o.shrink !== false;
+  const measure = typeof o.measure === 'function' ? o.measure : ((t, m) => t.length * m.fontSize * 0.6);
+
+  const margin = W * safeMarginPct / 100;
+  const availW = Math.max(1, W - margin * 2);
+  const availH = Math.max(1, H - margin * 2);
+  const baseFontSize = H * fontSizePct / 100;
+
+  const block = (fontSize) => {
+    const letterSpacing = fontSize * letterSpacingPct / 100;
+    const pad = boxOn ? fontSize * boxPadPct / 100 : 0;
+    const lineHeight = fontSize * lineHeightPct;
+    const widths = lines.map(t => Math.max(0, num(measure(t, { fontSize, letterSpacing }), 0)));
+    const contentW = widths.reduce((m, w) => Math.max(m, w), 0);
+    const contentH = lineHeight * Math.max(lines.length, 1);
+    return { fontSize, letterSpacing, pad, lineHeight, widths,
+      boxW: contentW + pad * 2, boxH: contentH + pad * 2 };
+  };
+
+  let m = block(baseFontSize);
+  let scaled = false;
+  if (shrink && lines.length){
+    for (let i = 0; i < SHRINK_STEPS; i++){
+      if (m.boxW <= availW + 0.5 && m.boxH <= availH + 0.5) break;
+      const k = Math.min(availW / Math.max(m.boxW, 1e-6), availH / Math.max(m.boxH, 1e-6));
+      const next = Math.max(H * minFontPct / 100, m.fontSize * k);
+      if (next >= m.fontSize - 0.05) break;
+      const nm = block(next);
+      if (nm.boxW > m.boxW + 0.01 || nm.boxH > m.boxH + 0.01) break;  /* 더 커지면 멈춘다 */
+      m = nm;
+      scaled = true;
+    }
+  }
+
+  const fits = lines.length > 0 && m.boxW <= availW + 0.5 && m.boxH <= availH + 0.5;
+  const anchorY = H * yPct / 100;
+  let boxY = anchorY - m.boxH / 2;
+  const maxY = H - margin - m.boxH;
+  boxY = maxY >= margin ? clamp(boxY, margin, maxY) : margin;
+  let boxX;
+  if (align === 'left') boxX = margin;
+  else if (align === 'right') boxX = W - margin - m.boxW;
+  else boxX = (W - m.boxW) / 2;
+  boxX = clamp(boxX, 0, Math.max(0, W - m.boxW));
+
+  const items = lines.map((text, i) => {
+    const width = m.widths[i];
+    let x;
+    if (align === 'left') x = boxX + m.pad;
+    else if (align === 'right') x = boxX + m.boxW - m.pad - width;
+    else x = boxX + (m.boxW - width) / 2;
+    const top = boxY + m.pad + i * m.lineHeight;
+    return { text, width, x, top, height: m.lineHeight, centerY: top + m.lineHeight / 2 };
+  });
+
+  const warnings = [];
+  if (scaled) warnings.push('auto-shrink');
+  if (!fits && lines.length) warnings.push('overflow');
+
+  return {
+    ok: lines.length > 0,
+    lines: items,
+    text: items.map(l => l.text).join('\n'),
+    fontSize: m.fontSize,
+    baseFontSize,
+    scale: baseFontSize ? m.fontSize / baseFontSize : 1,
+    autoShrunk: scaled,
+    letterSpacing: m.letterSpacing,
+    lineHeight: m.lineHeight,
+    padding: m.pad,
+    /* 하나의 직사각형 — 줄마다 따로 그리지 않는다 */
+    box: { x: boxX, y: boxY, w: m.boxW, h: m.boxH },
+    blockWidth: m.boxW,
+    blockHeight: m.boxH,
+    align,
+    yPct,
+    anchorY,
+    availWidth: availW,
+    availHeight: availH,
+    fits,
+    overflow: { w: Math.max(0, m.boxW - availW), h: Math.max(0, m.boxH - availH) },
+    warnings,
+    maxLines
+  };
+}
+
+/* 미리보기 배율 — 기준 캔버스(1080×1920) 좌표를 화면 px 로 */
+export function scaleLayout(layout, factor){
+  const f = num(factor, 1);
+  if (!layout || !f || f === 1) return layout;
+  const s = v => v * f;
+  return {
+    ...layout,
+    lines: layout.lines.map(l => ({ ...l, x: s(l.x), width: s(l.width), top: s(l.top), height: s(l.height), centerY: s(l.centerY) })),
+    fontSize: s(layout.fontSize),
+    letterSpacing: s(layout.letterSpacing),
+    lineHeight: s(layout.lineHeight),
+    padding: s(layout.padding),
+    box: { x: s(layout.box.x), y: s(layout.box.y), w: s(layout.box.w), h: s(layout.box.h) }
+  };
+}
+
+/* 화면에 그대로 쓰는 한 줄 요약 */
+export function layoutSummary(layout, { scale = 1 } = {}){
+  if (!layout || !layout.ok) return '글자 없음';
+  const lines = layout.lines.length;
+  const box = `${Math.round(layout.box.w * scale)}×${Math.round(layout.box.h * scale)}px`;
+  const shrunk = layout.autoShrunk ? ` · 자동 축소 ${Math.round(layout.scale * 100)}%` : '';
+  return `${lines}줄 · 박스 ${box}${shrunk}${layout.fits ? '' : ' · 화면 밖'}`;
+}
