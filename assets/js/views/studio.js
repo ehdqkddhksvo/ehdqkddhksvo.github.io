@@ -272,7 +272,7 @@ function shell(S){
           </select>
         </label>
         <label class="st-ctl st-ctl-range">
-          <span class="st-ctl-l">자막 한 줄 글자 수</span>
+          <span class="st-ctl-l">자막 한 줄 글자 수 <em>띄어쓰기 포함</em></span>
           <input type="range" min="6" max="30" step="1" value="${st.transcript.maxChars}" data-transcript="maxChars">
           <output data-out="transcript-maxChars">${st.transcript.maxChars}자</output>
         </label>

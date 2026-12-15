@@ -11,6 +11,8 @@
 
 export const STUDIO_KEY = 'pickleStudioDefaults.v1';
 export const STUDIO_PREFS_KEY = 'pickleStudioPrefs.v1';
+/* 저장 형식 버전 — 2 = 자막 한 줄 10자(띄어쓰기 포함) 기본값. 1 저장값은 읽을 때 옮긴다. */
+export const STUDIO_SETTINGS_VERSION = 2;
 
 /* 출력 규격 — 기본은 세로 4K(2160×3840). 브라우저 인코딩이 느린 기기에서는 1080×1920 권장 */
 export const OUTPUT_PRESETS = Object.freeze([
@@ -40,7 +42,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   },
   transcript: {
     mode: 'auto',            /* auto = 대본 없으면 자동 전사 · script = 대본 있으면 교정 */
-    maxChars: 16,            /* 자막 한 줄 글자 수 */
+    maxChars: 10,            /* 자막 한 줄 글자 수 — 띄어쓰기 포함 10자(대표님 2026-12-15 확정) */
     minCaptionMs: 600
   },
   /* 제목 스타일 — 크게 · 기울임(대표님 기본값) */
@@ -165,20 +167,27 @@ export function cloneSettings(src = DEFAULT_SETTINGS){
   return JSON.parse(JSON.stringify(normalizeSettings(src)));
 }
 
-/* 저장된 기본값 읽기 — 저장이 없거나 깨졌으면 기본값 */
+/* 저장된 기본값 읽기 — 저장이 없거나 깨졌으면 기본값.
+   v1 저장값의 16자는 '옛 기본값'이라 지금 기본값(10자)으로 옮긴다(대표님 10자 확정, 2026-12-15). */
 export function loadSettings(storage){
   try {
     const raw = storage && storage.getItem(STUDIO_KEY);
     if (!raw) return { settings: cloneSettings(), saved: null };
     const j = JSON.parse(raw);
-    return { settings: normalizeSettings(j.settings || j), saved: j.savedAt || null };
+    const src = j.settings || j;
+    const settings = normalizeSettings(src);
+    const savedMax = src && src.transcript ? src.transcript.maxChars : undefined;
+    if (Number(j.v || 1) < STUDIO_SETTINGS_VERSION && Number(savedMax) === 16){
+      settings.transcript.maxChars = DEFAULT_SETTINGS.transcript.maxChars;
+    }
+    return { settings, saved: j.savedAt || null };
   } catch (e){
     return { settings: cloneSettings(), saved: null };
   }
 }
 
 export function saveSettings(storage, settings, at = Date.now()){
-  const payload = { v: 1, savedAt: new Date(at).toISOString(), settings: normalizeSettings(settings) };
+  const payload = { v: STUDIO_SETTINGS_VERSION, savedAt: new Date(at).toISOString(), settings: normalizeSettings(settings) };
   try { storage && storage.setItem(STUDIO_KEY, JSON.stringify(payload)); } catch (e){ /* 저장 공간 없음 */ }
   return payload;
 }

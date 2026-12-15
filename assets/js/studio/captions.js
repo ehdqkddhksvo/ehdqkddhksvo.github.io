@@ -2,11 +2,14 @@
    studio/captions.js — 대본·전사 → 자막(한 줄) → SRT (순수 함수)
    대표님 지시(2026-12-15 #132): "대본이 없으면 자동 전사하고, 있으면 전사를 교정해줘",
    "자막은 흰 글씨+검정 테두리, 한 줄씩, 인물 턱 바로 아래".
+   대표님 지시(2026-12-15 16:09, Issue #44): "자막은 띄어쓰기 포함 10자로하세요"
    → 자막은 언제나 '한 줄' 단위로 쪼갠다(maxChars). 시간은 말한 구간(spans)에 글자 수 비례로 나눈다.
+   → 한 줄은 **띄어쓰기를 포함해 10자**를 넘지 않는다(글자 수는 코드포인트 기준).
    ───────────────────────────────────────────────────────────── */
 
 const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
-export const CAPTION_MAX_CHARS = 16;
+/* 자막 한 줄 = 띄어쓰기 포함 10자 (대표님 확정, 2026-12-15) */
+export const CAPTION_MAX_CHARS = 10;
 
 /* 문장 나누기 — 마침표·물음표·느낌표·줄바꿈 뒤에서 끊는다(한국어 문장부호 포함) */
 export function splitSentences(text){
@@ -42,11 +45,24 @@ export function chunkText(text, maxChars = CAPTION_MAX_CHARS){
     else cur = next;
   }
   push();
-  /* 마지막 조각이 한두 글자면 앞 조각에 붙인다(고아 자막 방지) */
+  /* 마지막 조각이 한두 글자면 고아 자막이 된다 — 앞 줄의 마지막 낱말을 넘겨받아 채우고,
+     그래도 안 되면 앞 줄에 붙인다. 어느 쪽이든 **한 줄은 max 를 넘지 않는다**(10자 기준). */
   if (out.length > 1 && [...out[out.length - 1]].length <= 2){
-    const last = out.pop();
-    if ([...out[out.length - 1] + ' ' + last].length <= max + 2) out[out.length - 1] += ' ' + last;
-    else out.push(last);
+    const prevWords = out[out.length - 2].split(' ');
+    if (prevWords.length > 1){
+      const moved = prevWords[prevWords.length - 1];
+      const carried = moved + ' ' + out[out.length - 1];
+      if ([...carried].length <= max){
+        out[out.length - 2] = prevWords.slice(0, -1).join(' ');
+        out[out.length - 1] = carried;
+      }
+    }
+    if ([...out[out.length - 1]].length <= 2
+        && [...out[out.length - 2] + ' ' + out[out.length - 1]].length <= max){
+      const merged = out[out.length - 2] + ' ' + out[out.length - 1];
+      out.pop();
+      out[out.length - 1] = merged;
+    }
   }
   return out;
 }
