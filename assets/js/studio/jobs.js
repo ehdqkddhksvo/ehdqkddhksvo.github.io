@@ -5,9 +5,11 @@
    · 이 브라우저에만 남는다 — 서버로 올리지 않는다. 게시·예약 기능은 없다.
    ───────────────────────────────────────────────────────────── */
 
+import { idbPut, idbGet, idbDelete, STORES } from './db.js';
+
 export const JOBS_KEY = 'pickleStudioJobs.v1';
 export const DB_NAME = 'pickle-studio';
-export const DB_STORE = 'files';
+export const DB_STORE = STORES.files;
 export const MAX_JOBS = 12;
 
 const str = (v, d = '') => (typeof v === 'string' ? v : d);
@@ -88,48 +90,15 @@ export function statusLabel(status){
   })[status] || '편집 준비';
 }
 
-/* ── 영상 Blob 저장(IndexedDB) ── */
-function openDb(){
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB 없음'));
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB 열기 실패'));
-  });
-}
-
+/* ── 영상 Blob 저장(IndexedDB · studio/db.js 공용 저장소) ── */
 export async function putBlob(id, blob){
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(DB_STORE, 'readwrite');
-    tx.objectStore(DB_STORE).put(blob, id);
-    tx.oncomplete = () => { db.close(); resolve(true); };
-    tx.onerror = () => { db.close(); reject(tx.error); };
-  });
+  return idbPut(STORES.files, id, blob);
 }
 
 export async function getBlob(id){
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(DB_STORE, 'readonly');
-    const req = tx.objectStore(DB_STORE).get(id);
-    req.onsuccess = () => { db.close(); resolve(req.result || null); };
-    req.onerror = () => { db.close(); reject(req.error); };
-  });
+  return idbGet(STORES.files, id);
 }
 
 export async function deleteBlob(id){
-  try {
-    const db = await openDb();
-    await new Promise((resolve) => {
-      const tx = db.transaction(DB_STORE, 'readwrite');
-      tx.objectStore(DB_STORE).delete(id);
-      tx.oncomplete = () => { db.close(); resolve(); };
-      tx.onerror = () => { db.close(); resolve(); };
-    });
-  } catch (e){ /* */ }
+  return idbDelete(STORES.files, id);
 }

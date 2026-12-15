@@ -34,10 +34,11 @@ export function chunkText(text, maxChars = CAPTION_MAX_CHARS){
   for (const w of words){
     const wlen = [...w].length;
     if (wlen > max){
+      /* 낱말 하나가 10자보다 길면(붙여 쓴 문장·주소) 문장부호 뒤 → 글자 순으로 끊는다 */
       push();
-      let rest = [...w];
-      while (rest.length > max){ out.push(rest.slice(0, max).join('')); rest = rest.slice(max); }
-      cur = rest.join('');
+      const parts = splitLongWord(w, max);
+      for (let k = 0; k < parts.length - 1; k++) out.push(parts[k]);
+      cur = parts[parts.length - 1] || '';
       continue;
     }
     const next = cur ? cur + ' ' + w : w;
@@ -65,6 +66,28 @@ export function chunkText(text, maxChars = CAPTION_MAX_CHARS){
     }
   }
   return out;
+}
+
+/* 한 낱말이 max 보다 길 때 — 문장부호(, . · 、 ! ? …) 뒤를 우선 끊고, 없으면 글자로 끊는다 */
+export function splitLongWord(word, maxChars = CAPTION_MAX_CHARS){
+  const chars = [...String(word || '')];
+  const max = Math.max(2, Math.round(num(maxChars, CAPTION_MAX_CHARS)));
+  const out = [];
+  let i = 0;
+  while (i < chars.length){
+    let end = Math.min(chars.length, i + max);
+    if (end < chars.length){
+      /* 앞쪽 40% 이후에 문장부호가 있으면 그 뒤에서 끊는다 — "가나다라마,바사" 처럼 */
+      const window = chars.slice(i, end);
+      let cut = -1;
+      for (let k = 0; k < window.length; k++) if (/[,.;:!?…、·]/.test(window[k])) cut = k;
+      if (cut >= Math.floor(max * 0.4)) end = i + cut + 1;
+    }
+    const piece = chars.slice(i, end).join('').trim();
+    if (piece) out.push(piece);
+    i = end;
+  }
+  return out.length ? out : [String(word || '')];
 }
 
 /* 대본 → 한 줄 자막 조각들 (문장 순서 유지) */
@@ -136,6 +159,87 @@ export function transcriptToCaptions(items, { maxChars = CAPTION_MAX_CHARS } = {
 }
 
 /* 화면에 지금 보여 줄 자막 한 줄 */
+/* ── 자막 최소 노출 시간(minCaptionMs) — 다음 줄과 겹치지 않게 뒤 줄 시작을 미룬다 ── */
+export function applyMinCaptionMs(captions, minMs = 600, { maxEnd = Infinity } = {}){
+  const min = Math.min(3, Math.max(0.2, num(minMs, 600) / 1000));
+  const limit = Number.isFinite(Number(maxEnd)) ? Number(maxEnd) : Infinity;
+  const list = (Array.isArray(captions) ? captions : [])
+    .filter(c => c && String(c.text || '').trim())
+    .slice()
+    .sort((a, b) => num(a.start, 0) - num(b.start, 0));
+  const out = [];
+  let prevEnd = 0;
+  for (const c of list){
+    const origStart = Math.max(0, num(c.start, 0));
+    const origEnd = Math.max(origStart + 0.12, num(c.end, origStart + 0.12));
+    let start = Math.max(origStart, prevEnd);
+    let end = Math.max(origEnd, start + min);
+    if (limit !== Infinity){
+      /* 영상 끝을 넘긴 줄은 보여 줄 자리가 없다 — 시작이 끝에 붙었으면 그 줄은 뺀다(0초 자막 금지) */
+      if (start >= limit - 0.02) continue;
+      end = Math.min(end, limit);
+      if (end < start + 0.12) end = Math.min(limit, start + 0.12);
+    }
+    if (end - start <= 0.001) continue;
+    out.push({ ...c, start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000 });
+    prevEnd = end;
+  }
+  return out.map((c, i) => ({ ...c, index: i + 1 }));
+}
+
+/* 자막 전체를 ±0.1초 단위로 밀기 — 0 아래로는 내려가지 않고, 영상 끝을 넘기지 않는다 */
+export function shiftCaptions(captions, deltaSec, { duration = 0 } = {}){
+  const d = Math.round(num(deltaSec, 0) * 10) / 10;
+  if (!d) return (Array.isArray(captions) ? captions : []).slice();
+  const total = Math.max(0, num(duration, 0));
+  const out = [];
+  for (const c of (Array.isArray(captions) ? captions : [])){
+    let start = num(c.start, 0) + d;
+    let end = num(c.end, start + 0.12) + d;
+    if (start < 0){ end -= start; start = 0; }
+    if (total && end > total){ const over = end - total; start = Math.max(0, start - over); end = total; }
+    if (end <= start) continue;
+    out.push({ ...c, start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000 });
+  }
+  return out.sort((a, b) => a.start - b.start).map((c, i) => ({ ...c, index: i + 1 }));
+}
+
+/* ── 특정 단어 색 강조 — 지정 단어 + 숫자·영문(자동 후보) ── */
+export function normalizeKeywords(raw){
+  const list = (Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(/[,\n;]+/))
+    .map(w => String(w || '').trim().replace(/^["'“”‘’]+|[\"'“”‘’]+$/g, ''))
+    .filter(Boolean)
+    .filter((w, i, a) => a.indexOf(w) === i && [...w].length <= 20);
+  return list.slice(0, 30);
+}
+
+export function emphasisOfWord(word, keywords = [], { numbers = true, english = true } = {}){
+  const norm = String(word == null ? '' : word).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  if (!norm) return false;
+  for (const k of keywords || []){
+    if (k && norm.includes(String(k))) return true;
+  }
+  if (numbers && /[0-9]/.test(norm)) return true;
+  if (english && /^[A-Za-z]{2,}$/.test(norm)) return true;
+  return false;
+}
+
+/* 자막 한 줄 → 낱말 단위 조각 [{text, emphasis}] (공백도 조각으로 남겨 폭 계산에 쓴다) */
+export function captionRuns(text, { keywords = [], emphasizeNumbers = true, emphasizeEnglish = true } = {}){
+  const src = String(text == null ? '' : text);
+  if (!src) return [];
+  const parts = src.split(/(\s+)/).filter(s => s !== '');
+  const runs = [];
+  for (const part of parts){
+    const isSpace = /^\s+$/.test(part);
+    const emphasis = !isSpace && emphasisOfWord(part, keywords, { numbers: emphasizeNumbers, english: emphasizeEnglish });
+    const prev = runs[runs.length - 1];
+    if (prev && prev.emphasis === emphasis) prev.text += part;
+    else runs.push({ text: part, emphasis });
+  }
+  return runs;
+}
+
 export function captionAt(captions, t){
   const list = Array.isArray(captions) ? captions : [];
   for (const c of list) if (t >= c.start - 0.001 && t < c.end) return c;

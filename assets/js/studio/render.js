@@ -5,6 +5,7 @@
    · 좌표는 '기준 캔버스'(1080×1920)로 계산하고, 내보낼 때만 배율(예: 4K=×2)을 곱한다.
    ───────────────────────────────────────────────────────────── */
 import { layoutTextBlock, TEXT_REF } from './title-layout.js';
+import { TITLE_TOP_SAFE_PCT, TITLE_TOP_SAFE_GAP_PCT } from './defaults.js';
 import { fontFamily, FALLBACK_STACK, nearestWeight } from './fonts.js';
 
 /* 글자 폭 측정기 — 같은 ctx 로 재고, 같은 ctx 로 그리므로 DOM/캔버스가 같은 값을 쓴다 */
@@ -29,8 +30,10 @@ export function createMeasure(ctx, { family, weight }){
   };
 }
 
-/* 스타일 → 배치 계산 */
-export function layoutFor(ctx, style, text, { width = TEXT_REF.w, height = TEXT_REF.h, maxLines } = {}){
+/* 스타일 → 배치 계산
+   titleTopSafe: 제목·자막 모두 상단 안전선(릴스 14% + 1.5%) 아래로 잡는다.
+   예은님 피드백(2026-12-15) — 미리보기·표지·내보내기가 같은 계산을 쓴다. */
+export function layoutFor(ctx, style, text, { width = TEXT_REF.w, height = TEXT_REF.h, maxLines, topSafePct = TITLE_TOP_SAFE_PCT, topSafeGapPct = TITLE_TOP_SAFE_GAP_PCT } = {}){
   const family = fontFamily(style.font);
   const weight = nearestWeight(style.font, style.weight);
   const measure = createMeasure(ctx, { family, weight });
@@ -38,7 +41,8 @@ export function layoutFor(ctx, style, text, { width = TEXT_REF.w, height = TEXT_
     lines: text, width, height, measure,
     fontSizePct: style.sizePct, lineHeightPct: style.lineHeightPct, letterSpacingPct: style.letterSpacingPct,
     align: style.align, yPct: style.yPct, safeMarginPct: style.safeMarginPct, boxPadPct: style.boxPadPct,
-    boxOn: style.boxOn, maxLines: maxLines || style.maxLines
+    boxOn: style.boxOn, maxLines: maxLines || style.maxLines,
+    topSafePct, topSafeGapPct
   });
 }
 
@@ -221,4 +225,223 @@ export function drawBackdrop(ctx, { width = TEXT_REF.w, height = TEXT_REF.h, vid
   }
   if (!drew) drawSampleBackground(ctx, width, height, { mode, t, label });
   return drew;
+}
+
+/* ── v46: 로고 워터마크 · PIP/B-roll · 엔딩 CTA · 크로마키 · 키워드 색 강조 ── */
+
+/* 워터마크 자리 — 기준 캔버스 px (position: tl/tr/bl/br) */
+export function watermarkRect(image, { width = TEXT_REF.w, height = TEXT_REF.h, sizePct = 16, marginPct = 4, position = 'br' } = {}){
+  const iw = (image && (image.naturalWidth || image.width)) || 1;
+  const ih = (image && (image.naturalHeight || image.height)) || 1;
+  const w = Math.max(8, width * Math.max(2, Number(sizePct) || 16) / 100);
+  const h = w * ih / Math.max(1, iw);
+  const m = width * Math.max(0, Number(marginPct) || 0) / 100;
+  const x = position === 'tl' || position === 'bl' ? m : width - w - m;
+  const y = position === 'tl' || position === 'tr' ? m : height - h - m;
+  return { x, y, w, h };
+}
+
+/* 로고 워터마크 그리기 — 투명 PNG 를 투명도·위치·크기대로 */
+export function drawWatermark(ctx, image, opts = {}){
+  if (!image) return false;
+  const { width = TEXT_REF.w, height = TEXT_REF.h, opacity = 0.9, scale = 1 } = opts;
+  const r = watermarkRect(image, opts);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, Number(opacity) || 0.9));
+  ctx.drawImage(image, r.x * scale, r.y * scale, r.w * scale, r.h * scale);
+  ctx.restore();
+  return true;
+}
+
+/* PIP/B-roll 사진·영상 한 컷 — rect 는 캔버스 대비 0~1 비율 */
+export function drawOverlayMedia(ctx, media, { width = TEXT_REF.w, height = TEXT_REF.h, rect = {}, opacity = 1, scale = 1, border = true } = {}){
+  if (!media) return false;
+  const mw = media.naturalWidth || media.videoWidth || media.width || 1;
+  const mh = media.naturalHeight || media.videoHeight || media.height || 1;
+  const x = (Number(rect.x) || 0) * width * scale;
+  const y = (Number(rect.y) || 0) * height * scale;
+  const w = Math.max(8, (Number(rect.w) || 0.4) * width * scale);
+  const h = Math.max(8, (Number(rect.h) || 0.3) * height * scale);
+  /* 원본 비율 유지(잘라 채움) */
+  const k = Math.max(w / mw, h / mh);
+  const dw = mw * k;
+  const dh = mh * k;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, Number(opacity) || 1));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, Math.min(w, h) * 0.05);
+  else ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.drawImage(media, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  ctx.restore();
+  if (border){
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = Math.max(1, width * scale * 0.004);
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, Math.min(w, h) * 0.05);
+    else ctx.rect(x, y, w, h);
+    ctx.stroke();
+    ctx.restore();
+  }
+  return true;
+}
+
+/* 엔딩 CTA 카드 — 마지막에 덧붙이는 정지 카드(제목·문구). 내장 음원·폰트 없음 */
+export function drawCtaCard(ctx, { width = TEXT_REF.w, height = TEXT_REF.h, text = '', sub = '', style = {} } = {}){
+  const g = ctx.createLinearGradient(0, 0, width * 0.3, height);
+  g.addColorStop(0, '#12352A');
+  g.addColorStop(1, '#0A1B15');
+  ctx.save();
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, width, height);
+  const main = String(text || '').trim();
+  const small = String(sub || '').trim();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const maxW = width * 0.86;
+  let size = Math.round(height * (Number(style.sizePct) || 7) / 100);
+  /* 긴 문구는 두 줄로 나누고, 그래도 넘치면 글자를 줄여 화면 안에 넣는다 */
+  let lines = main.split(/\n/).filter(Boolean).slice(0, 2);
+  if (!lines.length) lines = [''];
+  const fontOf = sz => `800 ${sz}px "Pretendard", system-ui, sans-serif`;
+  const widthOf = (t, sz) => { ctx.font = fontOf(sz); return ctx.measureText(t).width; };
+  if (lines.length === 1 && widthOf(lines[0], size) > maxW && lines[0].includes(' ')){
+    const words = lines[0].split(' ');
+    let best = null;
+    for (let i = 1; i < words.length; i++){
+      const a = words.slice(0, i).join(' ');
+      const b = words.slice(i).join(' ');
+      const w = Math.max(widthOf(a, size), widthOf(b, size));
+      if (!best || w < best.w) best = { a, b, w };
+    }
+    if (best) lines = [best.a, best.b];
+  }
+  const widest = Math.max(...lines.map(l => widthOf(l, size)));
+  if (widest > maxW) size = Math.max(18, Math.floor(size * maxW / widest));
+  ctx.fillStyle = style.color || '#FFFFFF';
+  ctx.font = fontOf(size);
+  const lineH = size * 1.18;
+  lines.forEach((l, i) => ctx.fillText(l, width / 2, height * 0.48 + (i - (lines.length - 1) / 2) * lineH));
+  if (small){
+    let ssize = Math.round(size * 0.42);
+    while (ssize > 14 && widthOf(small, ssize) > maxW) ssize -= 2;
+    ctx.font = `600 ${ssize}px "Pretendard", system-ui, sans-serif`;
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.fillText(small, width / 2, height * 0.48 + (lines.length - 1) / 2 * lineH + size * 1.1);
+  }
+  ctx.restore();
+}
+
+/* ── 크로마키 — 단색 배경(초록)을 빼고 영상을 얹는다. ML 없이 픽셀 거리로만 판정 ── */
+let chromaCanvas = null;
+function hexRgb(hex){
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return { r: 0, g: 255, b: 0 };
+  const n = parseInt(m[1], 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+/**
+ * 영상 한 프레임을 크로마키로 그린다.
+ * @param {number} tolerance 0.05~0.9 (키 색과의 RGB 거리 허용치)
+ * @param {number} softness 가장자리 부드럽게(0~1)
+ */
+export function drawChromaVideo(ctx, video, { width = TEXT_REF.w, height = TEXT_REF.h, key = '#00FF00', tolerance = 0.32, softness = 0.18, mode = 'talk' } = {}){
+  const vw = video && video.videoWidth;
+  const vh = video && video.videoHeight;
+  if (!vw || !vh) return false;
+  const maxW = 960;
+  const scale = Math.min(1, maxW / vw);
+  const cw = Math.max(2, Math.round(vw * scale));
+  const ch = Math.max(2, Math.round(vh * scale));
+  if (!chromaCanvas){
+    chromaCanvas = document.createElement('canvas');
+  }
+  if (chromaCanvas.width !== cw || chromaCanvas.height !== ch){
+    chromaCanvas.width = cw;
+    chromaCanvas.height = ch;
+  }
+  const cctx = chromaCanvas.getContext('2d', { willReadFrequently: true });
+  cctx.clearRect(0, 0, cw, ch);
+  cctx.drawImage(video, 0, 0, cw, ch);
+  let data;
+  try { data = cctx.getImageData(0, 0, cw, ch); } catch (e){ return false; }
+  const px = data.data;
+  const k = hexRgb(key);
+  const tol = Math.max(0.02, Number(tolerance) || 0.32) * 441.67;   /* RGB 거리 최대 √(3·255²) */
+  const soft = Math.max(1, tol * (1 + Math.max(0, Number(softness) || 0)));
+  for (let i = 0; i < px.length; i += 4){
+    const dr = px[i] - k.r;
+    const dg = px[i + 1] - k.g;
+    const db = px[i + 2] - k.b;
+    const d = Math.sqrt(dr * dr + dg * dg + db * db);
+    if (d < tol) px[i + 3] = 0;
+    else if (d < soft) px[i + 3] = Math.round(255 * (d - tol) / Math.max(1, soft - tol));
+  }
+  cctx.putImageData(data, 0, 0);
+  /* 9:16 채우기(잘라 채움) */
+  const s = Math.max(width / cw, height / ch);
+  const dw = cw * s;
+  const dh = ch * s;
+  const focus = mode === 'talk' ? 0.5 : 0.42;
+  ctx.drawImage(chromaCanvas, (width - dw) / 2, (height - dh) * focus, dw, dh);
+  return true;
+}
+
+/* 글자 폭 재기 — createMeasure 와 같은 방식(자간 포함) */
+function widthOf(ctx, text, { fontSize, letterSpacing = 0 }){
+  const ls = Number(letterSpacing) || 0;
+  if ('letterSpacing' in ctx){
+    const was = ctx.letterSpacing;
+    ctx.letterSpacing = ls + 'px';
+    const w = ctx.measureText(String(text)).width;
+    ctx.letterSpacing = was;
+    return w;
+  }
+  let w = 0;
+  [...String(text)].forEach((ch, i) => { w += ctx.measureText(ch).width + (i ? ls : 0); });
+  return w;
+}
+
+/* 키워드 색 강조 줄 그리기 — 배치는 layoutFor 그대로, 낱말별 색만 바꾼다 */
+export function drawRichTextLine(ctx, layout, style, runs, { scale = 1, emphasisColor } = {}){
+  if (!layout || !layout.ok || !layout.lines.length) return;
+  const line = layout.lines[0];
+  const px = v => v * scale;
+  const family = fontFamily(style.font);
+  const weight = nearestWeight(style.font, style.weight);
+  const strokePx = (Number(style.strokePct) || 0) / 100 * layout.fontSize;
+  ctx.save();
+  ctx.font = `${weight} ${px(layout.fontSize)}px "${family}", ${FALLBACK_STACK}`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = px(layout.letterSpacing) + 'px';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  if (strokePx > 0){
+    ctx.strokeStyle = style.strokeColor;
+    ctx.lineWidth = px(strokePx) * 2;
+    ctx.lineJoin = 'round';
+  }
+  const list = Array.isArray(runs) && runs.length ? runs : [{ text: line.text, emphasis: false }];
+  let x = line.x;
+  for (const r of list){
+    const t = r.text;
+    if (!t) continue;
+    /* 기울임은 줄 전체와 같은 중심축으로 */
+    ctx.save();
+    const y = line.centerY;
+    if (style.italic){
+      const skew = -0.1405;
+      const cx = px(line.x) + px(line.width) / 2;
+      ctx.translate(cx, px(y));
+      ctx.transform(1, 0, skew, 1, 0, 0);
+      ctx.translate(-cx, -px(y));
+    }
+    if (strokePx > 0) ctx.strokeText(t, px(x), px(y));
+    ctx.fillStyle = r.emphasis ? (emphasisColor || style.emphasisColor || '#FFD166') : style.color;
+    ctx.fillText(t, px(x), px(y));
+    ctx.restore();
+    x += widthOf(ctx, t, { fontSize: px(layout.fontSize), letterSpacing: px(layout.letterSpacing) }) / scale;
+  }
+  ctx.restore();
 }

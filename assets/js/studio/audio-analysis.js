@@ -125,3 +125,38 @@ export function analysisLine(res){
   const s = res.stats;
   return `말한 구간 ${s.speechCount}개 · ${s.speechSec.toFixed(1)}초 · 쉼 ${s.silenceSec.toFixed(1)}초 · 숨소리 ${s.breathCount}개`;
 }
+
+/* ── 무음 구간 검토용 웨이브폼 — 20ms 세기 흐름을 화면 폭(buckets)에 맞춰 줄인다 ── */
+export function buildWaveform(frames, buckets = 480){
+  const f = (Array.isArray(frames) ? frames : []).filter(x => x && Number.isFinite(x.db));
+  if (!f.length) return { peaks: [], duration: 0, minDb: -100, maxDb: 0 };
+  const n = Math.max(20, Math.round(num(buckets, 480)));
+  const first = f[0];
+  const last = f[f.length - 1];
+  const dur = Math.max(0.001, (last.t || 0) - (first.t || 0) + HOP_MS / 1000);
+  const peaks = [];
+  for (let i = 0; i < n; i++){
+    const a = (i / n) * dur + (first.t || 0);
+    const b = ((i + 1) / n) * dur + (first.t || 0);
+    let v = -100;
+    for (const x of f){
+      if (x.t < a) continue;
+      if (x.t >= b) break;
+      if (x.db > v) v = x.db;
+    }
+    peaks.push(v);
+  }
+  const minDb = Math.min(...peaks);
+  const maxDb = Math.max(...peaks);
+  return { peaks, duration: Math.round(dur * 1000) / 1000, minDb, maxDb };
+}
+
+/* 웨이브폼 꼭짓점 → 0~1 높이(화면 그리기용) */
+export function waveformHeights(wave, { floorDb = -60 } = {}){
+  const floor = num(floorDb, -60);
+  return (wave && wave.peaks ? wave.peaks : []).map(db => {
+    if (!Number.isFinite(db)) return 0;
+    const t = (db - floor) / (0 - floor);
+    return Math.max(0, Math.min(1, t));
+  });
+}

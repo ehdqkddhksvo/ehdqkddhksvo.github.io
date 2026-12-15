@@ -43,6 +43,8 @@ const SHRINK_STEPS = 10;
  * @param {number} o.letterSpacingPct       자간 — 글자 크기의 %
  * @param {'left'|'center'|'right'} o.align 정렬(박스 위치도 함께 정렬)
  * @param {number} o.yPct                   블록 세로 중심 — 캔버스 높이의 %
+ * @param {number} o.topSafePct             상단 안전선 — 캔버스 높이의 % (0 = 적용 안 함). 예은님 피드백(2026-12-15): 제목이 릴스·틱톡·클립 상단 UI 밴드에 걸리지 않게
+ * @param {number} o.topSafeGapPct          상단 안전선과 배경 박스 사이 최소 간격 — 캔버스 높이의 %
  * @param {number} o.safeMarginPct          안전 여백 — 캔버스 폭의 %
  * @param {number} o.boxPadPct              배경 박스 여백 — 글자 크기의 %
  * @param {boolean} o.boxOn                 배경 박스 사용
@@ -57,6 +59,8 @@ export function layoutTextBlock(o = {}){
   const lines = normalizeLines(o.lines, maxLines);
   const align = ['left', 'center', 'right'].includes(o.align) ? o.align : 'center';
   const yPct = clamp(num(o.yPct, 15), 0, 100);
+  const topSafePct = clamp(num(o.topSafePct, 0), 0, 100);
+  const topSafeGapPct = clamp(num(o.topSafeGapPct, 0), 0, 100);
   const safeMarginPct = clamp(num(o.safeMarginPct, 5), 0, 20);
   const boxOn = o.boxOn !== false;
   const boxPadPct = clamp(num(o.boxPadPct, 28), 0, 120);
@@ -102,7 +106,13 @@ export function layoutTextBlock(o = {}){
   const anchorY = H * yPct / 100;
   let boxY = anchorY - m.boxH / 2;
   const maxY = H - margin - m.boxH;
-  boxY = maxY >= margin ? clamp(boxY, margin, maxY) : margin;
+  /* 상단 안전선(릴스 상단 14% + 여유) — 배경 박스 위쪽이 여기보다 올라가지 않는다.
+     기본값을 내려도 글자 크기·줄 수에 따라 다시 올라올 수 있어, 그리기 단계에서 한 번 더 막는다. */
+  const topLimit = topSafePct > 0 ? Math.max(margin, H * (topSafePct + topSafeGapPct) / 100) : margin;
+  const wantY = boxY;
+  boxY = clamp(boxY, Math.min(topLimit, maxY), Math.max(topLimit, maxY));
+  const topPushed = boxY > wantY + 0.01;                      /* 안전선 때문에 아래로 밀림 */
+  const topClamped = topSafePct > 0 && boxY <= topLimit + 0.01; /* 안전선에 붙어 있음 */
   let boxX;
   if (align === 'left') boxX = margin;
   else if (align === 'right') boxX = W - margin - m.boxW;
@@ -122,6 +132,7 @@ export function layoutTextBlock(o = {}){
   const warnings = [];
   if (scaled) warnings.push('auto-shrink');
   if (!fits && lines.length) warnings.push('overflow');
+  if (topPushed) warnings.push('top-safe-zone');
 
   return {
     ok: lines.length > 0,
@@ -141,6 +152,8 @@ export function layoutTextBlock(o = {}){
     align,
     yPct,
     anchorY,
+    /* 상단 안전선 — 미리보기·내보내기가 같은 값을 쓴다 */
+    topSafe: { pct: topSafePct, gapPct: topSafeGapPct, y: topLimit, pushed: topPushed, atLimit: topClamped },
     availWidth: availW,
     availHeight: availH,
     fits,
@@ -172,5 +185,7 @@ export function layoutSummary(layout, { scale = 1 } = {}){
   const lines = layout.lines.length;
   const box = `${Math.round(layout.box.w * scale)}×${Math.round(layout.box.h * scale)}px`;
   const shrunk = layout.autoShrunk ? ` · 자동 축소 ${Math.round(layout.scale * 100)}%` : '';
-  return `${lines}줄 · 박스 ${box}${shrunk}${layout.fits ? '' : ' · 화면 밖'}`;
+  const top = layout.topSafe && layout.topSafe.atLimit && layout.topSafe.pushed
+    ? ` · 상단 ${layout.topSafe.pct}% 안전선 아래로 내림` : '';
+  return `${lines}줄 · 박스 ${box}${shrunk}${top}${layout.fits ? '' : ' · 화면 밖'}`;
 }

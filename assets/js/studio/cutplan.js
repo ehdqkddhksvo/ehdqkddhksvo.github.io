@@ -161,6 +161,24 @@ export function retimeCaptions(captions, keep){
     .map((c, i) => ({ ...c, index: i + 1 }));
 }
 
+/* 남긴 구간(keep)에서 특정 구간(간투사·선택 해제한 무음 등)을 빼기 — 조각으로 나눌 수 있다 */
+export function subtractRanges(keep, ranges, { minKeepMs = 60 } = {}){
+  const minKeep = Math.max(0, num(minKeepMs, 60)) / 1000;
+  const cuts = mergeRanges((ranges || []).map(r => ({ start: num(r.start, 0), end: num(r.end, 0) })), 0);
+  const out = [];
+  for (const k of mergeRanges(keep || [], 0)){
+    let cursor = k.start;
+    for (const c of cuts){
+      if (c.end <= cursor + 0.0001) continue;
+      if (c.start >= k.end - 0.0001) break;
+      if (c.start > cursor) out.push({ start: round(cursor), end: round(Math.min(c.start, k.end)) });
+      cursor = Math.max(cursor, c.end);
+    }
+    if (cursor < k.end - 0.0001) out.push({ start: round(cursor), end: round(k.end) });
+  }
+  return out.filter(r => r.end - r.start >= minKeep);
+}
+
 /* ── 브이로그: 클립 이어 붙이기 ── */
 
 /* 클립 순서 바꾸기(위/아래) — 새 배열을 돌려준다 */

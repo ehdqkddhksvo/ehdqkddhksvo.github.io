@@ -1,12 +1,20 @@
 /* ─────────────────────────────────────────────────────────────
-   studio/exporter.js — 브라우저 안에서 완성본(WebM/MP4) · SRT · 지침 파일로 내보내기
+   studio/exporter.js — 브라우저 안에서 완성본(WebM/MP4) · SRT · 표지 PNG · 지침 파일로 내보내기
    정적 사이트(GitHub Pages)에는 FFmpeg·Whisper 서버가 없다. 그래서:
      · 영상: canvas.captureStream + MediaRecorder 로 '실시간' 인코딩한다(캔버스에 그린 그림이 그대로 영상이 된다).
        Chrome 계열은 MP4(H.264)를 MediaRecorder 로 지원하지 않아 WebM 으로 저장된다 — 지원되면 MP4 로 저장한다.
      · 세로 4K(2160×3840)는 기기에 따라 프레임이 떨어질 수 있다 → 지침 JSON/FFmpeg 명령으로 PC·서버에서 정확히 뽑는다.
+   v46(Issue #44) 추가: 구간 배속 · PIP/B-roll · 로고 워터마크 · 엔딩 CTA 카드 · 크로마키 · 키워드 색 강조 ·
+     내 사운드 보관함(BGM/SFX) + 덕킹·잡음 제거·게이트·-14 LUFS 근사 음량 맞춤 · 표지(커버) PNG 저장.
+     세이프존 가이드는 **여기서 그리지 않는다**(미리보기 전용 — 내보내기에 절대 넣지 않는다).
    ───────────────────────────────────────────────────────────── */
-import { drawBackdrop, drawTextBlock, layoutFor } from './render.js';
-import { chainFor, recordDest, audioCtx, resume } from './audiobus.js';
+import {
+  drawBackdrop, drawTextBlock, drawRichTextLine, layoutFor,
+  drawWatermark, drawOverlayMedia, drawCtaCard, drawChromaVideo
+} from './render.js';
+import { chainFor, recordDest, resume, audioCtx } from './audiobus.js';
+import { buildVoiceChain, scheduleDucking, gatePoints, dbToGain } from './audiomix.js';
+import { captionRuns } from './captions.js';
 import { TEXT_REF } from './title-layout.js';
 
 const MIME_CANDIDATES = [
@@ -63,34 +71,26 @@ function seek(video, t){
   });
 }
 
-/**
- * 편집한 타임라인을 실제 영상으로 만든다.
- * @param {object} o
- * @param {{clipIndex:number,srcStart:number,srcEnd:number,outStart:number,duration:number}[]} o.program
- * @param {(i:number)=>HTMLVideoElement|null} o.getVideo
- * @param {number} o.width @param {number} o.height @param {number} o.fps
- * @param {{text:string, style:object}} o.title
- * @param {(t:number)=>object|null} o.captionAt
- * @param {object} o.captionStyle
- * @param {'auto'|'mp4'|'webm'} o.format
- * @param {{mode:'mix'|'replace'|'original', originalGain:number, voiceGain:number, voiceEl:HTMLAudioElement|null}} o.audio
- * @param {(p:number, label:string)=>void} o.onProgress
- */
-export async function exportProgram(o = {}){
-  const { width = 2160, height = 3840, fps = 30 } = o;
-  const program = (o.program || []).filter(p => p.duration > 0.02);
-  const total = program.reduce((n, p) => n + p.duration, 0);
-  if (!total) throw new Error('내보낼 구간이 없습니다');
-  const rec = pickRecorder(o.format || 'auto');
-  if (!rec.ok) throw new Error('이 브라우저는 영상 녹화(MediaRecorder)를 지원하지 않습니다');
+/* 컷 전환 미세 줌 — 컷(구간) 시작 0.35초 동안 1+z 에서 1 로 돌아온다 */
+export function zoomAt(localSec, { enabled = false, zoomPct = 4, window = 0.35 } = {}){
+  if (!enabled) return 1;
+  const z = Math.max(0, Number(zoomPct) || 0) / 100;
+  if (!z) return 1;
+  const x = Math.max(0, Number(localSec) || 0);
+  if (x >= window) return 1;
+  return 1 + z * (1 - x / window);
+}
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+/* 한 프레임을 그리는 함수 — 미리보기와 내보내기가 같은 render.js 계산을 쓴다 */
+export function createFrameRenderer(o = {}){
+  const { width = 2160, height = 3840, mode = 'talk' } = o;
+  const canvas = o.canvas || (() => {
+    const c = document.createElement('canvas');
+    c.width = width; c.height = height;
+    return c;
+  })();
   const ctx = canvas.getContext('2d', { alpha: false });
   const scale = width / TEXT_REF.w;
-
-  /* 제목·자막 배치 — 미리보기와 같은 계산(좌표만 ×2) */
   const titleLayout = o.title && o.title.text
     ? layoutFor(ctx, o.title.style, o.title.text, { width, height, maxLines: 2 })
     : null;
@@ -100,19 +100,95 @@ export async function exportProgram(o = {}){
     if (!capCache.has(text)) capCache.set(text, layoutFor(ctx, o.captionStyle, text, { width, height, maxLines: 1 }));
     return capCache.get(text);
   };
+  const keywords = (o.keywords || []).slice();
+  const emphasisColor = o.emphasisColor;
 
-  const motion = { t: 0 };
-  const drawFrame = (video, outT) => {
-    drawBackdrop(ctx, { width, height, video, mode: o.mode || 'talk', t: outT, label: false });
+  const drawFrame = (video, outT, extra = {}) => {
+    const zoom = extra.zoom || 1;
+    ctx.save();
+    ctx.clearRect(0, 0, width, height);
+    if (zoom !== 1){
+      ctx.translate(width / 2, height / 2);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-width / 2, -height / 2);
+    }
+    let drew = false;
+    if (video && o.chroma && o.chroma.on){
+      try { drew = drawChromaVideo(ctx, video, { width, height, key: o.chroma.color, tolerance: o.chroma.tolerance, mode }); }
+      catch (e){ drew = false; }
+      if (!drew) drawBackdrop(ctx, { width, height, video: null, mode, t: outT, label: false });
+    } else {
+      /* 내보내기에는 '샘플 배경' 안내 글자를 넣지 않는다 */
+      drew = drawBackdrop(ctx, { width, height, video, mode, t: outT, label: false });
+    }
+    ctx.restore();
+
+    /* PIP/B-roll — 구간에 맞는 사진·영상만 얹는다 */
+    for (const ov of o.overlays || []){
+      if (outT < (ov.start || 0) - 0.001 || outT >= (ov.end || 0) + 0.001) continue;
+      if (ov.media) drawOverlayMedia(ctx, ov.media, { width, height, rect: ov.rect || {}, opacity: ov.opacity == null ? 1 : ov.opacity, border: ov.border !== false });
+    }
+
     if (titleLayout) drawTextBlock(ctx, titleLayout, o.title.style, 1);
+
     const cap = o.captionAt ? o.captionAt(outT) : null;
     const cl = cap ? captionLayout(cap.text) : null;
-    if (cl) drawTextBlock(ctx, cl, o.captionStyle, 1);
-    motion.t = outT;
+    if (cl){
+      const runs = captionRuns(cap.text, { keywords, emphasizeNumbers: o.emphasizeNumbers !== false, emphasizeEnglish: o.emphasizeEnglish !== false });
+      if (runs.some(r => r.emphasis)) drawRichTextLine(ctx, cl, o.captionStyle, runs, { scale: 1, emphasisColor });
+      else drawTextBlock(ctx, cl, o.captionStyle, 1);
+    }
+    if (o.watermarkImage && o.watermark && o.watermark.on !== false){
+      drawWatermark(ctx, o.watermarkImage, { width, height, ...o.watermark });
+    }
+    return drew;
   };
 
+  const drawCta = (cta) => {
+    drawCtaCard(ctx, { width, height, text: cta && cta.text, sub: cta && cta.sub, style: { ...(o.title && o.title.style), ...(cta && cta.style) } });
+    if (o.watermarkImage && o.watermark && o.watermark.on !== false){
+      drawWatermark(ctx, o.watermarkImage, { width, height, ...o.watermark });
+    }
+  };
+
+  return { canvas, ctx, width, height, scale, titleLayout, drawFrame, drawCta, captionLayout };
+}
+
+/**
+ * 편집한 타임라인을 실제 영상으로 만든다.
+ * @param {object} o
+ * @param {{clipIndex:number,srcStart:number,srcEnd:number,outStart:number,duration:number,rate?:number}[]} o.program
+ * @param {(i:number)=>HTMLVideoElement|null} o.getVideo
+ * @param {number} o.width @param {number} o.height @param {number} o.fps
+ * @param {{text:string, style:object}} o.title
+ * @param {(t:number)=>object|null} o.captionAt
+ * @param {object} o.captionStyle
+ * @param {'auto'|'mp4'|'webm'} o.format
+ * @param {{mode:'mix'|'replace'|'original'|'mute', originalGain:number, voiceGain:number, voiceEl:HTMLAudioElement|null,
+ *          clipGains?:object, denoise?:string, gate?:object, sounds?:object[]}} o.audio
+ * @param {{enabled:boolean, zoomPct:number}} [o.zoom]
+ * @param {{on:boolean,text:string,sub:string,sec:number}} [o.cta]
+ * @param {{on:boolean,color:string,tolerance:number}} [o.chroma]
+ * @param {object[]} [o.overlays]
+ * @param {HTMLImageElement|null} [o.watermarkImage] @param {object} [o.watermark]
+ * @param {(p:number, label:string)=>void} o.onProgress
+ */
+export async function exportProgram(o = {}){
+  const { width = 2160, height = 3840, fps = 30 } = o;
+  const program = (o.program || []).filter(p => p.duration > 0.02);
+  const intoCta = o.cta && o.cta.on && Number(o.cta.sec) > 0.2;
+  const ctaSec = intoCta ? Math.min(8, Math.max(0.5, Number(o.cta.sec))) : 0;
+  const total = program.reduce((n, p) => n + p.duration, 0) + ctaSec;
+  if (!total) throw new Error('내보낼 구간이 없습니다');
+  const rec = pickRecorder(o.format || 'auto');
+  if (!rec.ok) throw new Error('이 브라우저는 영상 녹화(MediaRecorder)를 지원하지 않습니다');
+
+  const renderer = createFrameRenderer({ ...o, width, height });
+  const canvas = renderer.canvas;
+  const ctx = renderer.ctx;
+
   /* 첫 프레임 — 녹화 전에 한 장 그려 둔다 */
-  drawFrame(null, 0);
+  renderer.drawFrame(null, 0);
   const posterCanvas = document.createElement('canvas');
   posterCanvas.width = 540; posterCanvas.height = 960;
   posterCanvas.getContext('2d').drawImage(canvas, 0, 0, 540, 960);
@@ -120,30 +196,69 @@ export async function exportProgram(o = {}){
 
   const vStream = canvas.captureStream(fps);
   const audio = o.audio || {};
-  let aDest = null;
+  const aDest = audio.mode === 'mute' ? null : recordDest();
   const hooked = [];
-  if (audio.mode !== 'mute'){
-    aDest = recordDest();
-    /* 원본 소리 */
-    if (audio.mode !== 'replace'){
-      for (const p of program){
-        const v = o.getVideo ? o.getVideo(p.clipIndex) : null;
-        if (!v) continue;
-        const ch = chainFor(v);
-        if (!ch) continue;
-        ch.gain.gain.value = Math.max(0, Math.min(1, audio.originalGain == null ? 1 : audio.originalGain));
-        ch.gain.connect(aDest);
-        hooked.push(ch.gain);
+  const playing = [];
+  const voiceChains = [];
+
+  /* 원본 소리 — 클립마다 음량 자동 맞춤(-14 LUFS 근사)과 잡음 제거·게이트를 건다 */
+  if (aDest && audio.mode !== 'replace' && audio.mode !== 'mute'){
+    const seen = new Set();
+    for (const p of program){
+      const v = o.getVideo ? o.getVideo(p.clipIndex) : null;
+      if (!v || seen.has(v)) continue;
+      seen.add(v);
+      const ch = chainFor(v);
+      if (!ch) continue;
+      const gainDbValue = Number((audio.clipGains || {})[p.clipIndex] || 0);
+      let out = ch.gain;
+      if (audio.denoise && audio.denoise !== 'off'){
+        const ac = audioCtx();
+        const limit = ac ? buildVoiceChain(ac, { denoise: audio.denoise, gainDb: gainDbValue }) : null;
+        if (limit){
+          try { ch.source.disconnect(); } catch (e){ /* */ }
+          ch.source.connect(limit.input);
+          limit.output.connect(ch.gain);
+          out = limit.gain;
+          voiceChains.push(limit);
+        }
       }
+      ch.gain.gain.value = Math.max(0, Math.min(1, (audio.originalGain == null ? 1 : audio.originalGain) * dbToGain(gainDbValue)));
+      /* 게이트 — 분석한 20ms 세기로 임계값 아래를 줄인다(내보내기에서만) */
+      const gate = audio.gate && audio.gate[p.clipIndex];
+      if (gate && gate.length && out){
+        try {
+          out.gain.cancelScheduledValues(0);
+          out.gain.setValueAtTime(gate[0].gain, 0);
+          for (const pt of gate) out.gain.linearRampToValueAtTime(Math.max(0.001, pt.gain), Math.max(0, pt.t));
+        } catch (e){ /* 자동화 미지원 */ }
+        try { out.gain.setValueAtTime(gate[gate.length - 1].gain, Math.max(0.001, audio.duration || 0)); } catch (e){ /* */ }
+      }
+      ch.gain.connect(aDest);
+      hooked.push(ch.gain);
     }
-    /* 보이스오버 */
-    if (audio.voiceEl && (audio.mode === 'replace' || audio.mode === 'mix')){
-      const ch = chainFor(audio.voiceEl);
-      if (ch){
-        ch.gain.gain.value = Math.max(0, Math.min(1, audio.voiceGain == null ? 1 : audio.voiceGain));
-        ch.gain.connect(aDest);
-        hooked.push(ch.gain);
-      }
+  }
+
+  /* 보이스오버 */
+  if (aDest && audio.voiceEl && (audio.mode === 'replace' || audio.mode === 'mix')){
+    const ch = chainFor(audio.voiceEl);
+    if (ch){
+      ch.gain.gain.value = Math.max(0, Math.min(1, audio.voiceGain == null ? 1 : audio.voiceGain));
+      ch.gain.connect(aDest);
+      hooked.push(ch.gain);
+    }
+  }
+
+  /* 내 사운드 보관함 — BGM·효과음(말한 구간 덕킹 포함) */
+  if (aDest){
+    for (const s of audio.sounds || []){
+      if (!s || !s.el) continue;
+      const ch = chainFor(s.el);
+      if (!ch) continue;
+      ch.gain.gain.value = Math.max(0, Math.min(1, dbToGain(s.gainDb == null ? -6 : s.gainDb)));
+      if (s.duck) scheduleDucking(ch.gain.gain, s.spans || [], { depthDb: s.duckDb == null ? 9 : s.duckDb, duration: s.duration || 0, baseMs: s.baseMs || 0 });
+      ch.gain.connect(aDest);
+      hooked.push(ch.gain);
     }
   }
 
@@ -159,32 +274,54 @@ export async function exportProgram(o = {}){
 
   await resume();
   if (audio.voiceEl && (audio.mode === 'replace' || audio.mode === 'mix')){
-    try { audio.voiceEl.currentTime = 0; await audio.voiceEl.play(); } catch (e){ /* */ }
+    try { audio.voiceEl.currentTime = 0; await audio.voiceEl.play(); playing.push(audio.voiceEl); } catch (e){ /* */ }
   }
 
   let outBase = 0;
   let outT = 0;
   const report = (label) => { if (o.onProgress) o.onProgress(Math.min(0.995, total ? outT / total : 0), label); };
+  const startSoundsAt = (t) => {
+    for (const s of audio.sounds || []){
+      if (!s || !s.el || s._started) continue;
+      const at = Number(s.playAt == null ? 0 : s.playAt);
+      if (t + 1e-3 >= at){
+        s._started = true;
+        try {
+          s.el.currentTime = Math.max(0, Number(s.offset || 0) + (t - at));
+          s.el.play().then(() => {}).catch(() => {});
+          playing.push(s.el);
+        } catch (e){ /* */ }
+      }
+    }
+  };
+  const stopSounds = () => { for (const el of playing){ try { el.pause(); } catch (e){ /* */ } } };
+
   try {
     for (let i = 0; i < program.length; i++){
       const p = program[i];
+      const rate = Math.max(0.5, Math.min(2, Number(p.rate) || 1));
       const v = o.getVideo ? o.getVideo(p.clipIndex) : null;
+      const zoom = o.zoom && o.zoom.enabled && i > 0 ? { enabled: true, zoomPct: o.zoom.zoomPct } : { enabled: false };
       if (v){
         await seek(v, p.srcStart);
+        try { v.preservesPitch = true; v.webkitPreservesPitch = true; v.playbackRate = rate; } catch (e){ /* */ }
+        startSoundsAt(outBase);
         try { await v.play(); } catch (e){ /* 자동재생 차단 — 그려진 프레임으로 계속 */ }
+        playing.push(v);
         await new Promise(resolve => {
           let raf = 0;
           const step = () => {
-            const local = Math.min(p.duration, Math.max(0, v.currentTime - p.srcStart));
+            const local = Math.min(p.duration, Math.max(0, (v.currentTime - p.srcStart) / rate));
             outT = outBase + local;
-            drawFrame(v, outT);
+            startSoundsAt(outT);
+            renderer.drawFrame(v, outT, { zoom: zoomAt(local, zoom) });
             report(`${i + 1}/${program.length} 구간`);
             if (local >= p.duration - 0.02 || v.ended){ cancelAnimationFrame(raf); resolve(); return; }
             raf = requestAnimationFrame(step);
           };
           step();
         });
-        v.pause();
+        try { v.pause(); } catch (e){ /* */ }
       } else {
         /* 영상 없이(샘플 배경) — 시간만 흘려 그린다 */
         const t0 = performance.now();
@@ -192,7 +329,8 @@ export async function exportProgram(o = {}){
           const step = () => {
             const local = Math.min(p.duration, (performance.now() - t0) / 1000);
             outT = outBase + local;
-            drawFrame(null, outT);
+            startSoundsAt(outT);
+            renderer.drawFrame(null, outT, { zoom: zoomAt(local, zoom) });
             report(`${i + 1}/${program.length} 구간`);
             if (local >= p.duration - 0.02) resolve();
             else requestAnimationFrame(step);
@@ -203,9 +341,28 @@ export async function exportProgram(o = {}){
       outBase += p.duration;
       outT = outBase;
     }
+    /* 엔딩 CTA 카드(선택) — 정지 화면으로 ctaSec 만큼 */
+    if (intoCta){
+      const t0 = performance.now();
+      await new Promise(resolve => {
+        const step = () => {
+          const local = Math.min(ctaSec, (performance.now() - t0) / 1000);
+          outT = outBase + local;
+          renderer.drawCta(o.cta);
+          report('엔딩 카드');
+          if (local >= ctaSec - 0.02) resolve();
+          else requestAnimationFrame(step);
+        };
+        step();
+      });
+    }
   } finally {
-    if (audio.voiceEl){ try { audio.voiceEl.pause(); } catch (e){ /* */ } }
+    stopSounds();
     for (const g of hooked){ try { g.disconnect(aDest); } catch (e){ /* */ } }
+    for (const ch of voiceChains){ try { ch.output.disconnect(); } catch (e){ /* */ } }
+    for (const v of program.map(p => o.getVideo ? o.getVideo(p.clipIndex) : null).filter(Boolean)){
+      try { v.playbackRate = 1; } catch (e){ /* */ }
+    }
     if (recorder.state !== 'inactive') recorder.stop();
     await stopped;
     for (const t of tracks){ try { t.stop(); } catch (e){ /* */ } }
@@ -224,8 +381,36 @@ export async function exportProgram(o = {}){
     elapsed: Math.round(elapsed * 10) / 10,
     poster: posterFirst,
     width, height, fps,
+    ctaSec,
     size: blob.size
   };
+}
+
+/**
+ * 표지(커버) 프레임 + 제목 → PNG — 세이프존은 넣지 않는다.
+ * @param {object} o createFrameRenderer 와 같은 옵션 + {video, time}
+ */
+export async function exportCover(o = {}){
+  const width = o.width || 1080;
+  const height = o.height || 1920;
+  const renderer = createFrameRenderer({ ...o, width, height });
+  const video = o.video || null;
+  if (video){
+    await seek(video, Math.max(0, Number(o.time) || 0));
+    try { video.pause(); } catch (e){ /* */ }
+    /* seek 뒤 첫 프레임이 그려질 때까지 한두 프레임 기다린다(표지가 샘플 배경으로 나가지 않게) */
+    await new Promise(res => {
+      const done = () => requestAnimationFrame(() => requestAnimationFrame(() => res()));
+      if (typeof video.requestVideoFrameCallback === 'function') { try { video.requestVideoFrameCallback(() => done()); } catch (e){ setTimeout(done, 120); } }
+      else setTimeout(done, 160);
+    });
+  }
+  renderer.drawFrame(video, Math.max(0, Number(o.time) || 0), { zoom: 1 });
+  const blob = await new Promise((resolve, reject) => {
+    try { renderer.canvas.toBlob(b => (b ? resolve(b) : reject(new Error('PNG 를 만들지 못했습니다'))), 'image/png'); }
+    catch (e){ reject(e); }
+  });
+  return { blob, width, height, time: Math.round((Number(o.time) || 0) * 10) / 10, size: blob.size };
 }
 
 /* 내보내기 한계 안내 — 화면과 보고서에 같은 문장 */
@@ -236,9 +421,10 @@ export function exportLimitLines(){
     mp4 && mp4.ok
       ? 'MP4(H.264) 저장이 가능한 브라우저입니다.'
       : '이 브라우저의 MediaRecorder 는 MP4(H.264)를 지원하지 않아 WebM 으로 저장됩니다. MP4 가 필요하면 아래 지침 JSON + FFmpeg 명령을 PC·서버에서 실행하세요.',
-    '내보내기는 실시간 녹화입니다 — 결과 길이만큼 시간이 걸리고, 세로 4K는 기기에 따라 프레임이 떨어질 수 있습니다.',
-    '자동 전사는 소리 세기로 구간만 찾습니다(서버 Whisper 없음). 글자는 대본·Whisper 키·마이크/붙여넣기로 채웁니다.',
-    '브라우저가 만든 WebM 은 길이 정보가 비어 있을 수 있습니다(재생기에서 총 길이가 안 보이는 경우). MP4 가 필요하면 지침 JSON + FFmpeg 명령으로 변환하세요.'
+    '내보내기는 실시간 녹화입니다 — 결과 길이만큼 시간이 걸리고, 세로 4K는 기기에 따라 프레임이 떨어질 수 있습니다(1080 권장).',
+    '잡음 제거는 Web Audio 필터(하이패스·노치·컴프레서)와 세기 기반 게이트입니다 — AI/ML 잡음 분리보다 약합니다(말소리가 먹먹해질 수 있음).',
+    '음량 자동 맞춤은 ITU-R BS.1770 의 K-weighting·게이팅을 옮긴 근사 LUFS 입니다 — 정밀 측정기(±0.1 LU)가 아닙니다.',
+    '표지 PNG 에는 세이프존 가이드가 들어가지 않습니다. 세이프존은 미리보기 전용입니다.'
   ];
 }
 

@@ -9,10 +9,23 @@
      localStorage(STUDIO_KEY)에 같은 모양으로 남긴다. '기본값 복원' 은 저장을 지운다.
    ───────────────────────────────────────────────────────────── */
 
+import { SAFE_ZONES } from './safezone.js';
+
 export const STUDIO_KEY = 'pickleStudioDefaults.v1';
 export const STUDIO_PREFS_KEY = 'pickleStudioPrefs.v1';
-/* 저장 형식 버전 — 2 = 자막 한 줄 10자(띄어쓰기 포함) 기본값. 1 저장값은 읽을 때 옮긴다. */
-export const STUDIO_SETTINGS_VERSION = 2;
+/* 저장 형식 버전 — 2 = 자막 한 줄 10자(띄어쓰기 포함), 3 = v46(사운드 보관함·오디오·세이프존·강조·워터마크),
+   4 = 제목 기본 y 를 상단 세이프존 아래로 내림(예은님 피드백 2026-12-15). */
+export const STUDIO_SETTINGS_VERSION = 4;
+
+/* ── 제목 상단 안전선 ──
+   예은님 피드백(2026-12-15): 기본 제목이 릴스·틱톡·클립 상단 UI 밴드(빨간 영역)에 걸린다.
+   세이프존 3종 중 가장 큰 상단 여백 = 릴스 14% → 그 아래 1.5% 여유를 둔 15.5% 를
+   제목 배경 박스 상단의 하한으로 삼는다. 기본값·프리셋·표지/렌더러가 모두 이 값을 쓴다. */
+export const TITLE_TOP_SAFE_PCT = Math.max(...SAFE_ZONES.map(z => Number(z.insetPct.top) || 0));  /* 14 */
+export const TITLE_TOP_SAFE_GAP_PCT = 1.5;
+/* 제목 세로 중심 기본값 — 두 줄·기본 크기(9%)에서 배경 박스 상단이 16~19% 에 앉고,
+   한 줄일 때는 22.5% — 세이프존 상단(14%)과 충분히 떨어진다. */
+export const TITLE_DEFAULT_Y_PCT = 29;
 
 /* 출력 규격 — 기본은 세로 4K(2160×3840). 브라우저 인코딩이 느린 기기에서는 1080×1920 권장 */
 export const OUTPUT_PRESETS = Object.freeze([
@@ -43,7 +56,52 @@ export const DEFAULT_SETTINGS = Object.freeze({
   transcript: {
     mode: 'auto',            /* auto = 대본 없으면 자동 전사 · script = 대본 있으면 교정 */
     maxChars: 10,            /* 자막 한 줄 글자 수 — 띄어쓰기 포함 10자(대표님 2026-12-15 확정) */
-    minCaptionMs: 600
+    minCaptionMs: 600,       /* 자막 최소 노출(다음 줄 시작을 미뤄 겹치지 않게) */
+    offsetMs: 0,             /* 자막 전체 ±0.1초 미세 조정 */
+    keywordText: '',         /* 색 강조할 단어(쉼표로 구분) */
+    emphasizeNumbers: true,   /* 숫자 자동 강조 */
+    emphasizeEnglish: true    /* 영문 자동 강조 */
+  },
+  /* v46 — 내 효과음·BGM · 오디오 보정(Issue #44) */
+  audio: {
+    duckOn: true,            /* 말할 때 BGM 자동 낮춤 */
+    duckDb: 9,               /* 6~12dB */
+    denoise: 'mid',          /* off | low | mid | high */
+    normalizeOn: true,       /* 클립별 -14 LUFS 근사 자동 맞춤 */
+    targetLufs: -14,
+    bgmGainDb: -8,
+    sfxGainDb: -2
+  },
+  /* v46 — 텍스트 컷편집 · 리텐션 보조 */
+  cutsV46: {
+    fillerOn: true,
+    fillerWords: '어, 음, 으, 아',   /* 간투사 목록(쉼표 구분) */
+    zoomOn: true,
+    zoomPct: 4,              /* 컷 전환 미세 줌(1.00 → 1.04) */
+    ctaOn: false,
+    ctaText: '매장에서 만나요',
+    ctaSub: '파주 금화초점',
+    ctaSec: 2.5,
+    chromaOn: false,
+    chromaColor: '#00FF00',
+    chromaTolerance: 0.32
+  },
+  /* v46 — 세이프존(미리보기 전용) */
+  safezones: [],
+  /* v46 — 로고 워터마크(투명 PNG). 그림 자체는 IndexedDB(assets)에 둔다 */
+  watermark: {
+    on: false,
+    assetId: '',
+    name: '',
+    position: 'br',          /* tl | tr | bl | br */
+    target: 'both',          /* both | video | cover — 영상 위 / 표지 PNG / 둘 다 */
+    sizePct: 16,
+    opacity: 0.9,
+    marginPct: 4
+  },
+  /* v46 — 강조 색·키워드 */
+  emphasize: {
+    color: '#FFD166'
   },
   /* 제목 스타일 — 크게 · 기울임(대표님 기본값) */
   title: {
@@ -60,7 +118,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     letterSpacingPct: -1.5,
     italic: true,
     align: 'center',
-    yPct: 15,
+    yPct: TITLE_DEFAULT_Y_PCT,
     lineHeightPct: 1.14,
     safeMarginPct: 5,
     maxLines: 2
@@ -71,6 +129,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     weight: 800,
     sizePct: 4.6,
     color: '#FFFFFF',
+    emphasisColor: '#FFD166',
     strokeColor: '#000000',
     strokePct: 7,
     boxOn: false,
@@ -116,7 +175,7 @@ function normalizeStyle(src, base){
   const out = {};
   for (const [k, v] of Object.entries(base)){
     if (typeof v === 'boolean') out[k] = bool(s[k], v);
-    else if (k === 'color' || k === 'strokeColor' || k === 'boxColor') out[k] = color(s[k], v);
+    else if (k === 'color' || k === 'strokeColor' || k === 'boxColor' || k === 'emphasisColor') out[k] = color(s[k], v);
     else if (k === 'align') out[k] = ALIGNS.includes(s[k]) ? s[k] : v;
     else if (k === 'font') out[k] = fontId(s[k], v);
     else if (k === 'maxLines') out[k] = clamp(Math.round(num(s[k], v)), 1, 2);
@@ -155,10 +214,50 @@ export function normalizeSettings(src){
     transcript: {
       mode: tr.mode === 'script' ? 'script' : 'auto',
       maxChars: clamp(Math.round(num(tr.maxChars, d.transcript.maxChars)), 6, 30),
-      minCaptionMs: clamp(num(tr.minCaptionMs, d.transcript.minCaptionMs), 200, 3000)
+      minCaptionMs: clamp(num(tr.minCaptionMs, d.transcript.minCaptionMs), 200, 3000),
+      offsetMs: clamp(Math.round(num(tr.offsetMs, d.transcript.offsetMs)), -2000, 2000),
+      keywordText: String(tr.keywordText == null ? '' : tr.keywordText).slice(0, 400),
+      emphasizeNumbers: bool(tr.emphasizeNumbers, d.transcript.emphasizeNumbers),
+      emphasizeEnglish: bool(tr.emphasizeEnglish, d.transcript.emphasizeEnglish)
+    },
+    audio: {
+      duckOn: bool((s.audio || {}).duckOn, d.audio.duckOn),
+      duckDb: clamp(num((s.audio || {}).duckDb, d.audio.duckDb), 6, 12),
+      denoise: ['off', 'low', 'mid', 'high'].includes((s.audio || {}).denoise) ? s.audio.denoise : d.audio.denoise,
+      normalizeOn: bool((s.audio || {}).normalizeOn, d.audio.normalizeOn),
+      targetLufs: clamp(num((s.audio || {}).targetLufs, d.audio.targetLufs), -30, -5),
+      bgmGainDb: clamp(num((s.audio || {}).bgmGainDb, d.audio.bgmGainDb), -40, 6),
+      sfxGainDb: clamp(num((s.audio || {}).sfxGainDb, d.audio.sfxGainDb), -40, 6)
+    },
+    cutsV46: {
+      fillerOn: bool((s.cutsV46 || {}).fillerOn, d.cutsV46.fillerOn),
+      fillerWords: String((s.cutsV46 || {}).fillerWords == null ? d.cutsV46.fillerWords : s.cutsV46.fillerWords).slice(0, 200),
+      zoomOn: bool((s.cutsV46 || {}).zoomOn, d.cutsV46.zoomOn),
+      zoomPct: clamp(num((s.cutsV46 || {}).zoomPct, d.cutsV46.zoomPct), 0, 12),
+      ctaOn: bool((s.cutsV46 || {}).ctaOn, d.cutsV46.ctaOn),
+      ctaText: String((s.cutsV46 || {}).ctaText == null ? d.cutsV46.ctaText : s.cutsV46.ctaText).slice(0, 60),
+      ctaSub: String((s.cutsV46 || {}).ctaSub == null ? d.cutsV46.ctaSub : s.cutsV46.ctaSub).slice(0, 60),
+      ctaSec: clamp(num((s.cutsV46 || {}).ctaSec, d.cutsV46.ctaSec), 1, 8),
+      chromaOn: bool((s.cutsV46 || {}).chromaOn, d.cutsV46.chromaOn),
+      chromaColor: color((s.cutsV46 || {}).chromaColor, d.cutsV46.chromaColor),
+      chromaTolerance: clamp(num((s.cutsV46 || {}).chromaTolerance, d.cutsV46.chromaTolerance), 0.05, 0.9)
+    },
+    safezones: (Array.isArray(s.safezones) ? s.safezones : []).filter(id => ['reels', 'tiktok', 'naverclip'].includes(id)).slice(0, 3),
+    watermark: {
+      on: bool((s.watermark || {}).on, d.watermark.on),
+      assetId: String((s.watermark || {}).assetId || '').slice(0, 80),
+      name: String((s.watermark || {}).name || '').slice(0, 120),
+      position: ['tl', 'tr', 'bl', 'br'].includes((s.watermark || {}).position) ? s.watermark.position : d.watermark.position,
+      target: ['both', 'video', 'cover'].includes((s.watermark || {}).target) ? s.watermark.target : d.watermark.target,
+      sizePct: clamp(num((s.watermark || {}).sizePct, d.watermark.sizePct), 4, 40),
+      opacity: clamp(num((s.watermark || {}).opacity, d.watermark.opacity), 0.05, 1),
+      marginPct: clamp(num((s.watermark || {}).marginPct, d.watermark.marginPct), 0, 20)
+    },
+    emphasize: {
+      color: color((s.emphasize || {}).color, d.emphasize.color)
     },
     title: normalizeStyle(s.title, d.title),
-    caption: normalizeStyle(s.caption, d.caption),
+    caption: normalizeStyle({ ...(s.caption || {}), emphasisColor: (s.caption || {}).emphasisColor || (s.emphasize || {}).color }, d.caption),
     note: String(s.note == null ? '' : s.note).slice(0, 2000)
   };
 }
@@ -177,8 +276,14 @@ export function loadSettings(storage){
     const src = j.settings || j;
     const settings = normalizeSettings(src);
     const savedMax = src && src.transcript ? src.transcript.maxChars : undefined;
+    const savedY = src && src.title ? src.title.yPct : undefined;
     if (Number(j.v || 1) < STUDIO_SETTINGS_VERSION && Number(savedMax) === 16){
       settings.transcript.maxChars = DEFAULT_SETTINGS.transcript.maxChars;
+    }
+    /* v4 — 예전 기본값(15%)을 그대로 들고 있던 저장값은 새 기본값으로 옮긴다.
+       사용자가 직접 다른 값을 고른 경우(15 가 아닌 값)는 손대지 않는다. */
+    if (Number(j.v || 1) < STUDIO_SETTINGS_VERSION && Number(savedY) === 15){
+      settings.title.yPct = DEFAULT_SETTINGS.title.yPct;
     }
     return { settings, saved: j.savedAt || null };
   } catch (e){
@@ -201,11 +306,12 @@ export function diffFromDefault(settings){
   const a = normalizeSettings(settings);
   const b = DEFAULT_SETTINGS;
   const out = [];
-  for (const sec of ['cuts', 'output', 'transcript', 'title', 'caption']){
+  for (const sec of ['cuts', 'output', 'transcript', 'audio', 'cutsV46', 'watermark', 'emphasize', 'title', 'caption']){
     for (const k of Object.keys(b[sec])){
       if (JSON.stringify(a[sec][k]) !== JSON.stringify(b[sec][k])) out.push(`${sec}.${k}`);
     }
   }
+  if (JSON.stringify(a.safezones) !== JSON.stringify(b.safezones)) out.push('safezones');
   if (a.note !== b.note) out.push('note');
   return out;
 }
