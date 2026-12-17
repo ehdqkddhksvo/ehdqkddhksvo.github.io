@@ -1,15 +1,21 @@
 /* ─────────────────────────────────────────────────────────────
-   studio/captions.js — 대본·전사 → 자막(한 줄) → SRT (순수 함수)
+   studio/captions.js — 대본·전사 → 자막(한 줄 7~8자 · 최대 2줄 블록) → SRT (순수 함수)
    대표님 지시(2026-12-15 #132): "대본이 없으면 자동 전사하고, 있으면 전사를 교정해줘",
    "자막은 흰 글씨+검정 테두리, 한 줄씩, 인물 턱 바로 아래".
    대표님 지시(2026-12-15 16:09, Issue #44): "자막은 띄어쓰기 포함 10자로하세요"
-   → 자막은 언제나 '한 줄' 단위로 쪼갠다(maxChars). 시간은 말한 구간(spans)에 글자 수 비례로 나눈다.
-   → 한 줄은 **띄어쓰기를 포함해 10자**를 넘지 않는다(글자 수는 코드포인트 기준).
+   최예은 님 확정(v48 · 2026-12-15): "자막은 기존 10자 → **7~8자**, **최대 2줄**까지만 표시.
+     말이 길면 다음 컷/다음 자막 블록으로 자동 분할."
+   → 한 줄은 띄어쓰기를 포함해 **8자(기본)** 를 넘지 않는다. 같은 문장 안의 줄 두 개를 한 블록으로 묶어
+     화면에는 최대 2줄까지만 보여 준다(짧은 문장은 한 줄 블록 그대로).
+   → 블록의 text 는 첫 줄, text2 는 둘째 줄 — 한 줄 길이 검사는 text 로 그대로 한다(기존 검증·SRT 호환).
+   → 시간은 말한 구간(spans)에 글자 수 비례로 나눈다(글자 수는 코드포인트 기준).
    ───────────────────────────────────────────────────────────── */
 
 const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
-/* 자막 한 줄 = 띄어쓰기 포함 10자 (대표님 확정, 2026-12-15) */
-export const CAPTION_MAX_CHARS = 10;
+/* 자막 한 줄 = 띄어쓰기 포함 8자 (v48 최예은 님 확정 · 7~8자) */
+export const CAPTION_MAX_CHARS = 8;
+/* 자막 한 블록 = 최대 2줄 (v48) */
+export const CAPTION_MAX_LINES = 2;
 
 /* 문장 나누기 — 마침표·물음표·느낌표·줄바꿈 뒤에서 끊는다(한국어 문장부호 포함) */
 export function splitSentences(text){
@@ -95,6 +101,48 @@ export function scriptChunks(script, maxChars = CAPTION_MAX_CHARS){
   return splitSentences(script).flatMap(s => chunkText(s, maxChars));
 }
 
+/* ── v48: 한 줄 7~8자 + 최대 2줄 블록 ─────────────────────────── */
+
+/* 글자 수 — 줄바꿈은 세지 않는다(블록 무게 계산용) */
+export function captionWeight(text){
+  return [...String(text == null ? '' : text).replace(/\n/g, '')].length;
+}
+
+/* 블록의 줄 목록 — text·text2 를 한 배열로 */
+export function captionLines(caption){
+  if (!caption) return [];
+  if (Array.isArray(caption.lines) && caption.lines.length) return caption.lines.filter(Boolean).map(String);
+  return [caption.text, caption.text2].map(t => String(t == null ? '' : t).trim()).filter(Boolean);
+}
+
+/* 블록 전체 글자(줄바꿈 포함) — SRT·복사용 */
+export function captionBlockText(caption){
+  return captionLines(caption).join('\n');
+}
+
+/* 같은 문장에서 나온 줄들을 maxLines 줄씩 묶어 '자막 블록'으로 만든다.
+   문장마다 묶으므로 짧은 문장은 한 줄 블록 그대로 남고, 긴 문장만 2줄이 된다. */
+export function groupCaptionLines(lines, maxLines = CAPTION_MAX_LINES){
+  const list = (Array.isArray(lines) ? lines : []).map(t => String(t == null ? '' : t).trim()).filter(Boolean);
+  const per = Math.max(1, Math.round(num(maxLines, CAPTION_MAX_LINES)));
+  const out = [];
+  for (let i = 0; i < list.length; i += per){
+    const group = list.slice(i, i + per);
+    out.push({ text: group[0], text2: group[1] || '', lines: group });
+  }
+  return out;
+}
+
+/* 한 문장 → 줄들 → 블록들 (문장 안에서만 2줄 묶음) */
+export function sentenceBlocks(sentence, { maxChars = CAPTION_MAX_CHARS, maxLines = CAPTION_MAX_LINES } = {}){
+  return groupCaptionLines(chunkText(sentence, maxChars), maxLines);
+}
+
+/* 대본 → 자막 블록 목록(문장 순서 유지) + 블록별 원문 */
+export function scriptBlocks(script, { maxChars = CAPTION_MAX_CHARS, maxLines = CAPTION_MAX_LINES } = {}){
+  return splitSentences(script).flatMap(s => sentenceBlocks(s, { maxChars, maxLines }));
+}
+
 /* 말한 구간(spans, 초) 위에 글자 수 비례로 시간을 나눠 준다 */
 export function distributeOverSpans(chunks, spans){
   const list = (Array.isArray(spans) ? spans : [])
@@ -111,7 +159,7 @@ export function distributeOverSpans(chunks, spans){
     }
     return list[list.length - 1].end;
   };
-  const lens = chunks.map(c => Math.max(1, [...String(c)].length));
+  const lens = chunks.map(c => Math.max(1, captionWeight(c)));
   const totalChars = lens.reduce((n, v) => n + v, 0);
   let acc = 0;
   const out = [];
@@ -125,16 +173,20 @@ export function distributeOverSpans(chunks, spans){
 }
 
 /* 대본이 있을 때 — 말한 구간에 대본을 얹어 '전사를 교정'한다(시간은 실측, 글자는 대본) */
-export function scriptToCaptions(script, { spans = [], duration = 0, maxChars = CAPTION_MAX_CHARS } = {}){
-  const chunks = scriptChunks(script, maxChars);
-  if (!chunks.length) return [];
+export function scriptToCaptions(script, { spans = [], duration = 0, maxChars = CAPTION_MAX_CHARS, maxLines = CAPTION_MAX_LINES } = {}){
+  const blocks = scriptBlocks(script, { maxChars, maxLines });
+  if (!blocks.length) return [];
   const useSpans = Array.isArray(spans) && spans.length ? spans : [{ start: 0, end: Math.max(0.2, num(duration, 0)) }];
-  const caps = distributeOverSpans(chunks, useSpans);
-  return caps.map((c, i) => ({ index: i + 1, ...c, end: Math.max(c.end, c.start + 0.12) }));
+  const caps = distributeOverSpans(blocks.map(b => b.lines.join('\n')), useSpans);
+  return caps.map((c, i) => ({
+    index: i + 1, ...c,
+    text: blocks[i].text, text2: blocks[i].text2, lines: blocks[i].lines.slice(),
+    end: Math.max(c.end, c.start + 0.12)
+  }));
 }
 
 /* 자동 전사 결과 — [{text,start,end}] (Web Speech · Whisper · 직접 입력) */
-export function transcriptToCaptions(items, { maxChars = CAPTION_MAX_CHARS } = {}){
+export function transcriptToCaptions(items, { maxChars = CAPTION_MAX_CHARS, maxLines = CAPTION_MAX_LINES } = {}){
   const src = (Array.isArray(items) ? items : [])
     .filter(it => it && String(it.text || '').trim())
     .map(it => ({ text: String(it.text).trim(), start: Math.max(0, num(it.start, 0)), end: Math.max(0, num(it.end, 0)) }))
@@ -143,16 +195,16 @@ export function transcriptToCaptions(items, { maxChars = CAPTION_MAX_CHARS } = {
   const out = [];
   let n = 0;
   for (const it of src){
-    const chunks = chunkText(it.text, maxChars);
-    if (!chunks.length) continue;
-    const total = [...chunks.join('')].length || 1;
+    const blocks = groupCaptionLines(chunkText(it.text, maxChars), maxLines);
+    if (!blocks.length) continue;
+    const total = blocks.reduce((s, b) => s + captionWeight(b.lines.join('')), 0) || 1;
     let acc = 0;
-    for (const c of chunks){
-      const len = [...c].length;
+    for (const b of blocks){
+      const len = captionWeight(b.lines.join(''));
       const t0 = it.start + (it.end - it.start) * acc / total;
       acc += len;
       const t1 = it.start + (it.end - it.start) * acc / total;
-      out.push({ index: ++n, text: c, start: t0, end: Math.max(t1, t0 + 0.12) });
+      out.push({ index: ++n, text: b.text, text2: b.text2, lines: b.lines.slice(), start: t0, end: Math.max(t1, t0 + 0.12) });
     }
   }
   return out;
@@ -256,13 +308,14 @@ export function formatSrtTime(sec){
   return `${pad(h)}:${pad(m)}:${pad(s)},${String(Math.min(999, ms)).padStart(3, '0')}`;
 }
 
+/* SRT — 블록이 두 줄이면 SRT 도 두 줄로 적는다(자막 표준이 여러 줄을 허용한다) */
 export function toSrt(captions){
   const list = (Array.isArray(captions) ? captions : [])
-    .filter(c => c && String(c.text || '').trim())
+    .filter(c => c && captionLines(c).length)
     .slice()
     .sort((a, b) => a.start - b.start);
   return list.map((c, i) => {
-    const text = String(c.text).replace(/\r?\n/g, ' ').trim();
+    const text = captionLines(c).join('\n').trim();
     return `${i + 1}\n${formatSrtTime(c.start)} --> ${formatSrtTime(Math.max(c.end, c.start + 0.12))}\n${text}\n`;
   }).join('\n');
 }
@@ -285,15 +338,18 @@ export function parseSrt(text){
     const idx = lines.findIndex(l => l.includes('-->'));
     if (idx < 0) continue;
     const [a, z] = lines[idx].split('-->').map(s => s.trim());
-    out.push({ start: toSec(a), end: toSec(z), text: lines.slice(idx + 1).join(' ').trim() });
+    /* 두 줄 자막은 줄바꿈을 그대로 살린다(블록 대조용) */
+    out.push({ start: toSec(a), end: toSec(z), text: lines.slice(idx + 1).join('\n').trim() });
   }
   return out;
 }
 
-/* 자막 요약 — 화면 표시용 */
+/* 자막 요약 — 화면 표시용(v48: 블록 수 · 두 줄 블록 수) */
 export function captionSummary(captions){
-  const n = (captions || []).length;
+  const list = (captions || []);
+  const n = list.length;
   if (!n) return '자막 없음';
-  const last = (captions || []).reduce((m, c) => Math.max(m, c.end), 0);
-  return `${n}줄 · ${last.toFixed(1)}초`;
+  const last = list.reduce((m, c) => Math.max(m, c.end), 0);
+  const two = list.filter(c => captionLines(c).length >= 2).length;
+  return `${n}블록${two ? `(${two}개 두 줄)` : ''} · ${last.toFixed(1)}초`;
 }

@@ -348,6 +348,11 @@ export function planJson(o = {}){
     /* v47 — 원클릭 자동편집 초안(키워드·대본 요약)과 음성 싱크 정보 */
     auto: o.auto || null,
     voice: o.voice || null,
+    /* v48 — 숏폼 규격·길이, 소자막, 컷별 음량, 키워드 캡션 */
+    shortform: o.shortform || null,
+    subCaption: o.subCaption || null,
+    cutGains: o.cutGains || null,
+    gen: o.gen || null,
     ffmpeg: o.ffmpeg || '',
     ffmpegSubtitles: o.ffmpegSubtitles || '',
     limits: [

@@ -5,7 +5,7 @@
    · 좌표는 '기준 캔버스'(1080×1920)로 계산하고, 내보낼 때만 배율(예: 4K=×2)을 곱한다.
    ───────────────────────────────────────────────────────────── */
 import { layoutTextBlock, TEXT_REF } from './title-layout.js';
-import { TITLE_TOP_SAFE_PCT, TITLE_TOP_SAFE_GAP_PCT, CAPTION_BOTTOM_SAFE_PCT, CAPTION_BOTTOM_SAFE_GAP_PCT } from './defaults.js';
+import { TITLE_TOP_SAFE_PCT, TITLE_TOP_SAFE_GAP_PCT, CAPTION_BOTTOM_SAFE_PCT, CAPTION_BOTTOM_SAFE_GAP_PCT, CAPTION_TITLE_GAP_PCT } from './defaults.js';
 import { fontFamily, FALLBACK_STACK, nearestWeight } from './fonts.js';
 
 /* 글자 폭 측정기 — 같은 ctx 로 재고, 같은 ctx 로 그리므로 DOM/캔버스가 같은 값을 쓴다 */
@@ -34,7 +34,7 @@ export function createMeasure(ctx, { family, weight }){
    titleTopSafe: 제목·자막 모두 상단 안전선(릴스 14% + 1.5%) 아래로 잡는다.
    예은님 피드백(2026-12-15) — 미리보기·표지·내보내기가 같은 계산을 쓴다.
    captionBottomSafe(최예은 님 확정 v47): 자막은 하단 안전선(틱톡 하단 30% → 70% 선 - 2% 여유) 위로 올린다. */
-export function layoutFor(ctx, style, text, { width = TEXT_REF.w, height = TEXT_REF.h, maxLines, topSafePct = TITLE_TOP_SAFE_PCT, topSafeGapPct = TITLE_TOP_SAFE_GAP_PCT, bottomSafePct = 0, bottomSafeGapPct = 0 } = {}){
+export function layoutFor(ctx, style, text, { width = TEXT_REF.w, height = TEXT_REF.h, maxLines, topSafePct = TITLE_TOP_SAFE_PCT, topSafeGapPct = TITLE_TOP_SAFE_GAP_PCT, bottomSafePct = 0, bottomSafeGapPct = 0, minTopPx = 0 } = {}){
   const family = fontFamily(style.font);
   const weight = nearestWeight(style.font, style.weight);
   const measure = createMeasure(ctx, { family, weight });
@@ -43,17 +43,116 @@ export function layoutFor(ctx, style, text, { width = TEXT_REF.w, height = TEXT_
     fontSizePct: style.sizePct, lineHeightPct: style.lineHeightPct, letterSpacingPct: style.letterSpacingPct,
     align: style.align, yPct: style.yPct, safeMarginPct: style.safeMarginPct, boxPadPct: style.boxPadPct,
     boxOn: style.boxOn, maxLines: maxLines || style.maxLines,
-    topSafePct, topSafeGapPct, bottomSafePct, bottomSafeGapPct
+    topSafePct, topSafeGapPct, bottomSafePct, bottomSafeGapPct, minTopPx
   });
 }
 
-/* 자막 전용 배치 — 상단·하단 안전선을 함께 지킨다(미리보기·표지·내보내기 공통) */
+/* 위 위치 자막의 상단 하한(px) — 제목 박스 아래 + 간격(v48 교차검수 P2)
+   제목이 없거나 '아래' 위치면 0(상단 안전선만 지킨다). */
+export function captionMinTopPx(titleLayout, height = TEXT_REF.h, gapPct = CAPTION_TITLE_GAP_PCT){
+  if (!titleLayout || !titleLayout.ok || !titleLayout.box) return 0;
+  const H = Number(height) || TEXT_REF.h;
+  return titleLayout.box.y + titleLayout.box.h + H * (Number(gapPct) || 0) / 100;
+}
+
+/* 소자막이 차지하는 세로 자리(px) — 위 위치에서 큰 자막을 이만큼 내려 소자막이 '큰 자막 바로 위'에 앉을 수 있게 한다.
+   (교차검수 P2: 자리가 모자라 소자막이 큰 자막을 덮었다) */
+export function subReservePx(ctx, subStyle, subText, { width = TEXT_REF.w, height = TEXT_REF.h, gapPct } = {}){
+  const text = String(subText == null ? '' : subText);
+  if (!subStyle || !text.trim()) return 0;
+  const H = Number(height) || TEXT_REF.h;
+  const gap = H * (gapPct == null ? (Number(subStyle.gapPct) || 0) : Number(gapPct)) / 100;
+  const one = layoutFor(ctx, subStyle, text, {
+    width, height, maxLines: Math.max(1, Number(subStyle.maxLines) || 1),
+    topSafePct: TITLE_TOP_SAFE_PCT, topSafeGapPct: TITLE_TOP_SAFE_GAP_PCT
+  });
+  return one && one.ok ? one.box.h + gap : 0;
+}
+
+/* 자막 전용 배치 — 상단·하단 안전선을 함께 지킨다(미리보기·표지·내보내기 공통)
+   v48: style.zone 이 'top' 이면 상단 안전영역(립스 14% + 1.5%) 아래에, 아니면 하단 안전선(틱톡 70% - 2%) 위에 앉힌다.
+   v48 교차검수 P2: 위 위치에서 제목이 있으면(opts.titleLayout) 제목 박스 아래로 내려 겹침 0. */
 export function layoutForCaption(ctx, style, text, opts = {}){
+  const zone = style && style.zone === 'top' ? 'top' : 'bottom';
+  if (zone === 'top'){
+    const H = Number(opts.height) || TEXT_REF.h;
+    const topSafePct = opts.topSafePct == null ? TITLE_TOP_SAFE_PCT : opts.topSafePct;
+    const topSafeGapPct = opts.topSafeGapPct == null ? TITLE_TOP_SAFE_GAP_PCT : opts.topSafeGapPct;
+    const reserve = Math.max(0, Number(opts.reserveTopPx) || 0);
+    const titleFloor = opts.minTopPx != null ? Number(opts.minTopPx) : captionMinTopPx(opts.titleLayout, H, opts.titleGapPct);
+    /* 소자막이 보이면 그 자리(높이+간격)를 위에 비워 둔다 — 제목이 있으면 제목 아래에서부터 */
+    const baseFloor = Math.max(titleFloor || 0, reserve ? H * (topSafePct + topSafeGapPct) / 100 : 0);
+    const minTopPx = baseFloor + reserve;
+    return layoutFor(ctx, style, text, {
+      ...opts,
+      topSafePct,
+      topSafeGapPct,
+      bottomSafePct: opts.bottomSafePct == null ? 0 : opts.bottomSafePct,
+      bottomSafeGapPct: opts.bottomSafeGapPct == null ? 0 : opts.bottomSafeGapPct,
+      minTopPx
+    });
+  }
   return layoutFor(ctx, style, text, {
     ...opts,
     bottomSafePct: opts.bottomSafePct == null ? CAPTION_BOTTOM_SAFE_PCT : opts.bottomSafePct,
     bottomSafeGapPct: opts.bottomSafeGapPct == null ? CAPTION_BOTTOM_SAFE_GAP_PCT : opts.bottomSafeGapPct
   });
+}
+
+/* Ⅴ48 — 자막 외곽선 두께(px)
+   확정: "외곽선 획 두께 1~1.5px 로 얇게 기본값 조정". style.strokePx 는 기준 캔버스(1080×1920) px 이고,
+   글자 크기(・배율・자동 축소)에 비례해 같은 비율로 굵어진다 — 4K 내보내기에서 2배가 된다.
+   strokePx 가 없거나 0 이면 옛 값(strokePct — 글자 크기의 %)으로 돌아간다. */
+export function strokeWidthFor(style, fontSize){
+  const px = Number(style && style.strokePx);
+  const fs = Number(fontSize) || 0;
+  if (Number.isFinite(px) && px > 0){
+    const refFont = TEXT_REF.h * Math.max(0.5, Number(style && style.sizePct) || 5) / 100;
+    return px * fs / Math.max(1e-6, refFont);
+  }
+  return Math.max(0, Number(style && style.strokePct) || 0) / 100 * fs;
+}
+
+/* 소자막 배치 — 큰 자막 박스 바로 위(같은 계산을 미리보기·내보내기·표지가 같이 쓴다)
+   v48 교차검수 P2 — 큰 자막이 상단 안전선에 붙어 있어 위로 올릴 자리가 없으면(제목이 있으면 그 아래도 막힘)
+   큰 자막 박스 **아래**로 내려 겹침을 없앤다. 어느 쪽에 앉았는지는 layout.placement('above'|'below') 로 알린다. */
+export function layoutSubCaption(ctx, style, text, { width = TEXT_REF.w, height = TEXT_REF.h, mainLayout = null, gapPct, titleLayout = null } = {}){
+  const lines = String(text == null ? '' : text);
+  if (!lines.trim()) return null;
+  const H = Number(height) || TEXT_REF.h;
+  const gap = H * (gapPct == null ? (Number(style && style.gapPct) || 0) : Number(gapPct)) / 100;
+  const minTopPx = titleLayout ? captionMinTopPx(titleLayout, H) : 0;
+  const opts = {
+    width, height, maxLines: Math.max(1, Number(style && style.maxLines) || 1),
+    topSafePct: TITLE_TOP_SAFE_PCT, topSafeGapPct: TITLE_TOP_SAFE_GAP_PCT, minTopPx
+  };
+  const placeAt = (topPx) => {
+    const yPct = Math.max(0, Math.min(100, (topPx + (first.box.h / 2)) / H * 100));
+    return layoutFor(ctx, { ...style, yPct }, lines, opts);
+  };
+  const first = layoutFor(ctx, style, lines, opts);
+  if (!first.ok) return first;
+  if (!mainLayout || !mainLayout.ok){ first.placement = 'free'; return first; }
+  /* ① 큰 자막 바로 위 */
+  const aboveTop = mainLayout.box.y - gap - first.box.h;
+  const above = placeAt(aboveTop);
+  const clearsMain = above && above.ok && (above.box.y + above.box.h) <= mainLayout.box.y - gap * 0.5;
+  const clearsTop = aboveTop >= Math.max(minTopPx, H * (TITLE_TOP_SAFE_PCT + TITLE_TOP_SAFE_GAP_PCT) / 100) - 0.75;
+  if (clearsMain && clearsTop){ above.placement = 'above'; return above; }
+  /* ② 자리가 모자라면 큰 자막 아래 */
+  const belowTop = mainLayout.box.y + mainLayout.box.h + gap;
+  const below = placeAt(belowTop);
+  if (below && below.ok && below.box.y >= mainLayout.box.y + mainLayout.box.h - 0.75){
+    below.placement = 'below';
+    return below;
+  }
+  above.placement = 'above-clamped';
+  return above;
+}
+
+export function drawSubCaption(ctx, layout, style, scale = 1){
+  if (!layout || !layout.ok) return;
+  drawTextBlock(ctx, layout, style, scale);
 }
 
 export function hexToRgba(hex, alpha = 1){
@@ -88,11 +187,12 @@ export function drawTextBlock(ctx, layout, style, scale = 1){
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = style.color;
-  const strokePx = (Number(style.strokePct) || 0) / 100 * s.fontSize;
+  const strokePx = strokeWidthFor(style, s.fontSize);
   if (strokePx > 0){
     ctx.strokeStyle = style.strokeColor;
     ctx.lineWidth = px(strokePx) * 2;    /* CSS -webkit-text-stroke 와 같은 모양(가운데 기준) */
     ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
   }
   for (const line of s.lines){
     const y = px(line.centerY);
@@ -414,31 +514,31 @@ function widthOf(ctx, text, { fontSize, letterSpacing = 0 }){
   return w;
 }
 
-/* 키워드 색 강조 줄 그리기 — 배치는 layoutFor 그대로, 낱말별 색만 바꾼다 */
-export function drawRichTextLine(ctx, layout, style, runs, { scale = 1, emphasisColor } = {}){
+/* 키워드 색 강조 줄 그리기 — 배치는 layoutFor 그대로, 낱말별 색만 바꾼다.
+   v48: 자막이 최대 2줄이므로 줄별 runs 를 받는다.
+   @param {Array<Array<{text,emphasis}>>|Array<{text,emphasis}>} runsPerLine  줄별 runs (한 줄이면 runs 하나) */
+export function drawRichCaption(ctx, layout, style, runsPerLine, { scale = 1, emphasisColor } = {}){
   if (!layout || !layout.ok || !layout.lines.length) return;
-  const line = layout.lines[0];
   const px = v => v * scale;
   const family = fontFamily(style.font);
   const weight = nearestWeight(style.font, style.weight);
-  const strokePx = (Number(style.strokePct) || 0) / 100 * layout.fontSize;
-  ctx.save();
-  ctx.font = `${weight} ${px(layout.fontSize)}px "${family}", ${FALLBACK_STACK}`;
-  if ('letterSpacing' in ctx) ctx.letterSpacing = px(layout.letterSpacing) + 'px';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  if (strokePx > 0){
-    ctx.strokeStyle = style.strokeColor;
-    ctx.lineWidth = px(strokePx) * 2;
-    ctx.lineJoin = 'round';
-  }
-  const list = Array.isArray(runs) && runs.length ? runs : [{ text: line.text, emphasis: false }];
-  let x = line.x;
-  for (const r of list){
-    const t = r.text;
-    if (!t) continue;
-    /* 기울임은 줄 전체와 같은 중심축으로 */
+  const strokePx = strokeWidthFor(style, layout.fontSize);
+  const perLine = (Array.isArray(runsPerLine) && runsPerLine.length && Array.isArray(runsPerLine[0]))
+    ? runsPerLine
+    : [Array.isArray(runsPerLine) && runsPerLine.length ? runsPerLine : []];
+  layout.lines.forEach((line, i) => {
+    const runs = perLine[i] || [];
     ctx.save();
+    ctx.font = `${weight} ${px(layout.fontSize)}px "${family}", ${FALLBACK_STACK}`;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = px(layout.letterSpacing) + 'px';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    if (strokePx > 0){
+      ctx.strokeStyle = style.strokeColor;
+      ctx.lineWidth = px(strokePx) * 2;
+      ctx.lineJoin = 'round';
+      ctx.miterLimit = 2;
+    }
     const y = line.centerY;
     if (style.italic){
       const skew = -0.1405;
@@ -447,11 +547,21 @@ export function drawRichTextLine(ctx, layout, style, runs, { scale = 1, emphasis
       ctx.transform(1, 0, skew, 1, 0, 0);
       ctx.translate(-cx, -px(y));
     }
-    if (strokePx > 0) ctx.strokeText(t, px(x), px(y));
-    ctx.fillStyle = r.emphasis ? (emphasisColor || style.emphasisColor || '#FFD166') : style.color;
-    ctx.fillText(t, px(x), px(y));
+    let x = line.x;
+    const list = runs.length ? runs : [{ text: line.text, emphasis: false }];
+    for (const r of list){
+      const t = r.text;
+      if (!t) continue;
+      if (strokePx > 0) ctx.strokeText(t, px(x), px(y));
+      ctx.fillStyle = r.emphasis ? (emphasisColor || style.emphasisColor || '#FFF3A8') : style.color;
+      ctx.fillText(t, px(x), px(y));
+      x += widthOf(ctx, t, { fontSize: px(layout.fontSize), letterSpacing: px(layout.letterSpacing) }) / scale;
+    }
     ctx.restore();
-    x += widthOf(ctx, t, { fontSize: px(layout.fontSize), letterSpacing: px(layout.letterSpacing) }) / scale;
-  }
-  ctx.restore();
+  });
+}
+
+/* 옛 이름 — 한 줄 강조 그리기(내보내기·다른 곳 호환) */
+export function drawRichTextLine(ctx, layout, style, runs, opts = {}){
+  drawRichCaption(ctx, layout, style, runs, opts);
 }

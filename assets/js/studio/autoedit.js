@@ -27,7 +27,9 @@ export const AUTO_DEFAULTS = Object.freeze({
   shakeMin: 0.05,        /* 흔들림 후보 최소 변화 */
   bpm: 120,              /* BGM 박자를 못 재면 일정 템포 */
   charsPerSec: 7,        /* 대본 1초에 넣는 글자 수(한 줄 10자 ≈ 1.4초) */
-  titleMaxChars: 12      /* 제목 한 줄 최대 글자 수(안전 여백 안에 들어오게) */
+  titleMaxChars: 12,     /* 제목 한 줄 최대 글자 수(안전 여백 안에 들어오게) */
+  /* v48 — 흔들림 가드: 이보다 흔들리는 창(shake 비율)은 '목표 유지 비율' 채우기에 쓰지 않는다 */
+  shakeKeepMax: 0.25
 });
 
 /* ── 1. 한 줄 키워드 → 대본 재료 ───────────────────────────── */
@@ -215,6 +217,9 @@ export function buildScript(brief, { duration = 15, mode = 'talk', place = '', b
 
 const mean = arr => (arr && arr.length ? arr.reduce((n, v) => n + v, 0) / arr.length : 0);
 
+/* v48 — 이보다 흔들리는 창(shake 비율)은 차분한 구간으로 치지 않는다 */
+export const SHAKE_KEEP_MAX = AUTO_DEFAULTS.shakeKeepMax;
+
 /* 샘플 한 쌍의 차이 — 전체 평균 변화 + 격자별 변화의 방향(되돌림) */
 export function frameDelta(a, b){
   const ca = (a && a.cells) || [];
@@ -245,6 +250,30 @@ export function deltaCorrelation(d1, d2){
   return den > 1e-9 ? dot / den : 0;
 }
 
+/* 창 하나가 '제자리로 돌아오는' 정도 — 1 에 가까우면 흔들림(간 변화가 상쇄), 0 에 가까우면 한 방향 이동·장면 변화.
+   v48 교차검수 P2: ±120~180px 큰 흔들림은 프레임별 방향 되돌림만으로는 절반쯤만 잡혀 창 평균 shake 가 0.25 아래로
+   떨어졌다. 창 전체의 상쇄율을 함께 보면 큰 흔들림도 확실하게 걸린다(합성 실측: 흔들리는 창 0.71~0.97 · 차분한 창 0.12~0.16). */
+export function wobbleRatio(samples, start, n, { minActiveShare = 0.6 } = {}){
+  const list = samples || [];
+  const k = list[start] && Array.isArray(list[start].cells) ? list[start].cells.length : 0;
+  if (!k || n < 2) return 0;
+  const net = new Array(k).fill(0), tot = new Array(k).fill(0);
+  for (let i = start; i < start + n - 1 && i + 1 < list.length; i++){
+    const d = frameDelta(list[i], list[i + 1]);
+    for (let c = 0; c < k; c++){ net[c] += d.delta[c]; tot[c] += Math.abs(d.delta[c]); }
+  }
+  /* 화면 '전체'가 함께 흔들려야 카메라 흔들림이다 — 일부 칸만 움직이면 피사체 움직임·깜박임이므로 흔들림으로 보지 않는다 */
+  const activeMin = 0.02 * Math.max(1, n - 1);
+  const active = tot.filter(v => v > activeMin).length;
+  if (active / k < Math.max(0, Math.min(1, minActiveShare))) return 0;
+  let num = 0, den = 0;
+  for (let c = 0; c < k; c++){ num += Math.abs(net[c]); den += tot[c]; }
+  return den > 1e-9 ? round(1 - num / den, 3) : 0;
+}
+
+/* 창 상쇄율이 이 이상이면 흔들리는 창으로 본다 */
+export const WOBBLE_SHAKE_MIN = 0.45;
+
 /**
  * 프레임 샘플 시계열 → 변화 점수 시계열
  * @param {{t:number, cells:number[], mean?:number}[]} samples
@@ -263,24 +292,29 @@ export function motionSeries(samples, o = {}){
     const d = deltas[i];
     const prev = deltas[i - 1];
     const next = deltas[i + 1];
-    /* 흔들림 — 변화가 크고 화면 전체 밝기는 그대로이며, 다음 변화가 방향을 되돌린다 */
+    /* 흔들림 — 변화가 크고, 바로 앞·뒤 변화가 방향을 되돌린다(카메라 흔들림은 다음 프레임에 반대로 간다).
+       v48 교차검수 P2: 큰 흔들림(±120~180px)은 화면 전체 평균 밝기도 함께 흔들려 dmean 이 0.06 을 넘고,
+       예전 `dmean < 0.06` 조건에서 통째로 빠져 장면 전환(scene)으로 둔갑했다.
+       → 방향 되돌림을 1차 근거로 삼고, dmean 은 '변화 크기에 비례한' 느슨한 상한으로만 둔다. */
+    const nextCorr = next && next.diff >= shakeMin ? deltaCorrelation(d.delta, next.delta) : 0;
+    const prevCorr = prev ? deltaCorrelation(prev.delta, d.delta) : 0;
+    const corr = Math.min(nextCorr, prevCorr);
+    const reversed = corr < -0.15;
+    const dmeanLimit = Math.max(0.06, 0.6 * d.diff);
     let shake = 0;
-    if (d.diff >= shakeMin && d.dmean < 0.06 && next && next.diff >= shakeMin){
-      const corr = deltaCorrelation(d.delta, next.delta);
-      if (corr < -0.15) shake = clamp((d.diff - shakeMin) / 0.15, 0, 1) * clamp(-corr, 0, 1);
-    }
-    if (prev && d.diff >= shakeMin && d.dmean < 0.06){
-      const corr = deltaCorrelation(prev.delta, d.delta);
-      if (corr < -0.15) shake = Math.max(shake, clamp((d.diff - shakeMin) / 0.3, 0, 1) * clamp(-corr, 0, 1));
+    if (d.diff >= shakeMin && d.dmean <= dmeanLimit && reversed){
+      shake = clamp((d.diff - shakeMin) / 0.15, 0, 1) * clamp(-corr, 0, 1);
     }
     out.push({
       t: round(num(list[i + 1].t, 0)),
       from: round(num(list[i].t, 0)),
       diff: round(d.diff, 4),
       dmean: round(d.dmean, 4),
-      scene: d.diff >= sceneDiff,
+      /* 장면 전환 — 큰 변화이면서 방향이 되돌아오지 않는다(흔들림을 장면 전환으로 세지 않는다) */
+      scene: d.diff >= sceneDiff && !reversed,
       still: d.diff <= staticDiff,
-      shake: round(shake, 3)
+      shake: round(shake, 3),
+      wobble: round(reversed ? clamp(-corr, 0, 1) : 0, 3)
     });
   }
   return out;
@@ -300,10 +334,11 @@ export function highlightWindows(samples, o = {}){
   const maxCut = clamp(num(o.maxCutSec, AUTO_DEFAULTS.maxCutSec), minCut, 12);
   const cutSec = clamp(num(o.cutSec, AUTO_DEFAULTS.cutSec), minCut, maxCut);
   const keepRatio = clamp(num(o.keepRatio, AUTO_DEFAULTS.keepRatio), 0.05, 1);
-  const empty = { windows: [], stats: { cuts: 0, keptSec: 0, duration: round(duration), ratio: 0, bpm: num(o.bpm, AUTO_DEFAULTS.bpm), stillSec: 0, shakeSec: 0, best: 0 } };
+  const empty = { windows: [], stats: { cuts: 0, keptSec: 0, duration: round(duration), ratio: 0, bpm: num(o.bpm, AUTO_DEFAULTS.bpm), stillSec: 0, shakeSec: 0, best: 0, calmWindows: 0, shakyDropped: 0, shakeFallback: false } };
   if (!series.length || duration <= 0.3) return empty;
 
   const step = Math.max(0.05, num(list[1].t, 0) - num(list[0].t, 0) || 1 / AUTO_DEFAULTS.motionFps);
+  const shakeMin = num(o.shakeMin, AUTO_DEFAULTS.shakeMin);
   const maxDiff = Math.max(0.02, ...series.map(s => s.diff));
   const total = series.length;
   const winN = Math.max(2, Math.round(cutSec / step));
@@ -318,10 +353,15 @@ export function highlightWindows(samples, o = {}){
     const seg = series.slice(start, start + winN);
     const speed = mean(seg.map(s => s.diff)) / maxDiff;
     const stillRatio = seg.filter(s => s.still).length / seg.length;
-    const shakeRatio = mean(seg.map(s => s.shake));
+    const frameShake = mean(seg.map(s => s.shake));
+    /* 창 전체가 제자리로 돌아오면(큰 흔들림 포함) 흔들리는 창으로 본다 — 프레임별 판정이 놓친 부분을 보완 */
+    const wob = wobbleRatio(list, start, winN);
+    const shakeByWobble = wob >= WOBBLE_SHAKE_MIN && mean(seg.map(s => s.diff)) >= shakeMin
+      ? clamp((wob - 0.35) / 0.35, 0, 1) : 0;
+    const shakeRatio = Math.max(frameShake, shakeByWobble);
     /* 장면 전환 보너스는 '흔들리지 않는' 장면 전환에만 준다 — 카메라 흔들림이 만든 큰 변화
        (diff ≥ sceneDiff)가 장면 전환으로 둔갑해 흔들리는 구간이 핵심 컷으로 뽑히던 문제(v47 교차검수 P2) */
-    const sceneBonus = seg.some(s => s.scene && (s.shake || 0) <= 0.25) ? 1 : 0;
+    const sceneBonus = seg.some(s => s.scene && (s.shake || 0) <= SHAKE_KEEP_MAX) ? 1 : 0;
     /* 앞뒤가 흔들리면 컷의 시작·끝으로 쓰기 나쁘다 */
     const edgeShake = (seg[0].shake + seg[seg.length - 1].shake) / 2;
     /* 흔들림 감점을 움직임 점수보다 앞세운다 — 흔들리는 창은 점수가 0 이하가 되어 뽑히지 않는다 */
@@ -329,16 +369,25 @@ export function highlightWindows(samples, o = {}){
       - 0.55 * shakeRatio - 0.25 * stillRatio - 0.2 * edgeShake;
     scored.push({ start, end: start + winN, score: round(score, 4), scene: sceneBonus > 0, shake: round(shakeRatio, 3) });
   }
-  scored.sort((a, b) => b.score - a.score);
+  /* v48 — 흔들림 구간은 '목표 유지 비율 채우기' 대상에서도 뺐다.
+     (전에는 55% 를 채우려고 점수가 0 보다 큰 흔들리는 창까지 골라, 차분한 구간이 아주 짧은 영상에서
+      흔들리는 구간이 결과에 남았다.) 차분한 창(shake ≤ shakeKeepMax)만 목표를 채우고,
+     모든 창이 흔들리는 특수 케이스에서만 가장 덜 흔들린 창으로 안전하게 폴백한다. */
+  const calm = scored.filter(c => c.shake <= SHAKE_KEEP_MAX);
+  const shakeFallback = calm.length === 0 && scored.length > 0;
+  const pool = shakeFallback
+    ? scored.slice().sort((a, b) => (a.shake - b.shake) || (b.score - a.score))
+    : calm.slice().sort((a, b) => b.score - a.score);
 
   const targetSec = Math.max(cutSec, duration * keepRatio);
   const picked = [];
   let keptSec = 0;
-  for (const c of scored){
+  for (const c of pool){
     if (keptSec >= targetSec) break;
     /* 점수가 0 이하인 창은 고르지 않는다 — 정지·흔들림뿐인 클립은 창이 하나도 없고,
-       부르는 쪽이 클립을 통째로 그대로 둔다(문서 2절 '창을 못 고르면 통째로 유지', 교차검수 P2) */
-    if (c.score <= 0) continue;
+       부르는 쪽이 클립을 통째로 그대로 둔다(문서 2절 '창을 못 고르면 통째로 유지', 교차검수 P2).
+       단 모두 흔들리는 특수 케이스의 안전 폴백에서는 '가장 덜 흔들린 창'을 그대로 쓴다. */
+    if (!shakeFallback && c.score <= 0) continue;
     if (picked.some(p => c.start < p.end && p.start < c.end)) continue;
     picked.push(c);
     keptSec += (c.end - c.start) * step;
@@ -356,7 +405,7 @@ export function highlightWindows(samples, o = {}){
     const prev = windows[windows.length - 1];
     if (prev && start <= prev.end + 0.001) start = Math.min(prev.end + 0.001, end - 0.2);
     if (end - start < 0.2) continue;
-    windows.push({ start: round(start), end: round(end), score: c.score });
+    windows.push({ start: round(start), end: round(end), score: c.score, shake: round(c.shake, 3) });
   }
   const kept = windows.reduce((n, w) => n + (w.end - w.start), 0);
   return {
@@ -370,9 +419,14 @@ export function highlightWindows(samples, o = {}){
       ratio: duration ? round(kept / duration) : 0,
       bpm,
       stillSec: round(series.filter(s => s.still).length * step),
-      shakeSec: round(series.filter(s => s.shake > 0.25).length * step),
+      shakeSec: round(series.filter(s => s.shake > SHAKE_KEEP_MAX).length * step),
       best: windows.length ? Math.max(...windows.map(w => w.score)) : 0,
-      sceneCuts: picked.filter(c => c.scene).length
+      sceneCuts: picked.filter(c => c.scene).length,
+      /* v48 — 차분한 창 몇 개로 목표를 채웠는지, 흔들려서 뺴는 창이 몇 개였는지 */
+      calmWindows: calm.length,
+      shakyDropped: scored.length - calm.length,
+      shakeFallback,
+      shakeKeepMax: SHAKE_KEEP_MAX
     }
   };
 }

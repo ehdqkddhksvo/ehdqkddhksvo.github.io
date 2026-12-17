@@ -276,3 +276,33 @@ html[data-theme="dark"] .st-vs [data-vs-status][data-kind="ok"]{color:#8FD3B6}
   .st-auto-btn{width:100%}
   .st-auto-state{flex:1 1 100%}
 }
+
+/* ── v48 키워드 캡션·더빙 대본 (최예은 님 확정 2026-12-15) ── */
+.st-gen{border-color:color-mix(in srgb, var(--dg-500) 35%, var(--line))}
+.st-genout[hidden]{display:none}
+.st-genout{display:grid;gap:6px;border-top:1px dashed var(--line);padding-top:8px}
+.st-gentext{margin:0;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;font:500 11.5px/1.6 var(--font);
+  background:var(--ivory-50);border:1px solid var(--line);border-radius:10px;padding:9px 10px;max-height:220px;overflow:auto}
+.st-gen [data-gen-state]{font-size:11px}
+.st-gen [data-gen-state][data-kind="bad"]{color:var(--bad);font-weight:700}
+.st-subcapbox{pointer-events:auto;cursor:grab}
+.st-subcapbox[hidden]{display:none}
+/* 모바일 순서 — 숏폼 규격은 미리보기 바로 뒤, 캡션 도구는 영상 입력 뒤 */
+@media (max-width: 860px){
+  .st-card[data-card="shortform"]{order:3}
+  .st-card[data-card="gen"]{order:4}
+  .st-card[data-card="source"]{order:5}
+  .st-card[data-card="text"]{order:6}
+  .st-card[data-card="guide"]{order:7}
+  .st-card[data-card="title"]{order:8}
+  .st-card[data-card="caption"]{order:9}
+  .st-card[data-card="subCaption"]{order:10}
+  .st-card[data-card="export"]{order:11}
+  .st-card[data-card="jobs"]{order:12}
+  .st-card[data-card="sound"]{order:13}
+  .st-card[data-card="audio"]{order:14}
+  .st-card[data-card="captionv46"]{order:15}
+  .st-card[data-card="review"]{order:16}
+  .st-card[data-card="retention"]{order:17}
+  .st-card[data-card="preset"]{order:18}
+}

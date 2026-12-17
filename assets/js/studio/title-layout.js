@@ -45,6 +45,8 @@ const SHRINK_STEPS = 10;
  * @param {number} o.yPct                   블록 세로 중심 — 캔버스 높이의 %
  * @param {number} o.topSafePct             상단 안전선 — 캔버스 높이의 % (0 = 적용 안 함). 예은님 피드백(2026-12-15): 제목이 릴스·틱톡·클립 상단 UI 밴드에 걸리지 않게
  * @param {number} o.topSafeGapPct          상단 안전선과 배경 박스 사이 최소 간격 — 캔버스 높이의 %
+ * @param {number} o.minTopPx               박스 위쪽의 하한(px) — 제목 박스 아래로 밀어 겹치지 않게 할 때(v48 교차검수 P2).
+ *                                          상단 안전선보다 아래면 그쪽을 따른다.
  * @param {number} o.bottomSafePct          하단 안전선 — 캔버스 높이의 % (0 = 적용 안 함). 예은님 확정(v47, 2026-12-15 17:2x): 자막이 틱톡·릴스 하단 UI 밴드(최대 30%)에 걸리지 않게
  * @param {number} o.bottomSafeGapPct       하단 안전선과 배경 박스 사이 최소 간격 — 캔버스 높이의 %
  * @param {number} o.safeMarginPct          안전 여백 — 캔버스 폭의 %
@@ -111,12 +113,15 @@ export function layoutTextBlock(o = {}){
   let boxY = anchorY - m.boxH / 2;
   const maxY = H - margin - m.boxH;
   /* 상단 안전선(릴스 상단 14% + 여유) — 배경 박스 위쪽이 여기보다 올라가지 않는다.
-     기본값을 내려도 글자 크기·줄 수에 따라 다시 올라올 수 있어, 그리기 단계에서 한 번 더 막는다. */
-  const topLimit = topSafePct > 0 ? Math.max(margin, H * (topSafePct + topSafeGapPct) / 100) : margin;
+     기본값을 내려도 글자 크기·줄 수에 따라 다시 올라올 수 있어, 그리기 단계에서 한 번 더 막는다.
+     v48 교차검수 P2 — minTopPx 는 '이미 제목이 앉은 자리'로, 자막을 제목 아래로 내릴 때 쓴다. */
+  const minTopPx = Math.max(0, num(o.minTopPx, 0));
+  const topLimitBase = topSafePct > 0 ? Math.max(margin, H * (topSafePct + topSafeGapPct) / 100) : margin;
+  const topLimit = Math.max(topLimitBase, minTopPx);
   const wantY = boxY;
   boxY = clamp(boxY, Math.min(topLimit, maxY), Math.max(topLimit, maxY));
   const topPushed = boxY > wantY + 0.01;                      /* 안전선 때문에 아래로 밀림 */
-  const topClamped = topSafePct > 0 && boxY <= topLimit + 0.01; /* 안전선에 붙어 있음 */
+  const topClamped = (topSafePct > 0 || minTopPx > 0) && boxY <= topLimit + 0.01; /* 안전선에 붙어 있음 */
   /* 하단 안전선(틱톡 하단 30% → 70% 선 - 여유) — 배경 박스 아래쪽이 이 선을 넘지 않는다.
      자막을 아래로 내리거나 글자를 크게 해도 하단 UI 밴드에 걸리지 않게 그리기 단계에서 막는다. */
   const bottomLimit = bottomSafePct > 0 ? Math.min(maxY + m.boxH, H * (100 - bottomSafePct - bottomSafeGapPct) / 100) : H - margin;
@@ -169,7 +174,7 @@ export function layoutTextBlock(o = {}){
     yPct,
     anchorY,
     /* 상단 안전선 — 미리보기·내보내기가 같은 값을 쓴다 */
-    topSafe: { pct: topSafePct, gapPct: topSafeGapPct, y: topLimit, pushed: topPushed, atLimit: topClamped },
+    topSafe: { pct: topSafePct, gapPct: topSafeGapPct, y: topLimit, baseY: topLimitBase, minTopPx, pushed: topPushed, atLimit: topClamped },
     /* 하단 안전선 — 자막이 틱톡·릴스 하단 UI 밴드에 걸리지 않게 */
     bottomSafe: { pct: bottomSafePct, gapPct: bottomSafeGapPct, y: bottomLimit, pushed: bottomPushed, atLimit: bottomClamped },
     availWidth: availW,

@@ -21,17 +21,19 @@ const str = (v, d = '') => (typeof v === 'string' ? v : d);
    제목 yPct 는 2026-12-15 예은님 피드백으로 내렸다 — 각 프리셋의 글자 크기에서
    배경 박스 상단이 상단 세이프존(릴스 14%) 아래 16~17% 에 앉는 값.
    자막 yPct 는 2026-12-15 최예은 님 확정(v47) — 각 프리셋의 글자 크기·박스 여백에서
-   자막 배경 박스 **하단**이 하단 세이프존(틱톡 70% - 2% 여유 = 68%) 위에 앉는 값. ── */
+   자막 배경 박스 **하단**이 하단 세이프존(틱톡 70% - 2% 여유 = 68%) 위에 앉는 값.
+   v48 — 자막 한 줄 7~8자 · 최대 2줄, 외곽선 1.25px, 강조색 연노랑(#FFF3A8), 소자막 스타일까지 함께 저장. ── */
 export const BUILTIN_PRESETS = Object.freeze([
   {
     id: 'builtin-reels',
     name: '릴스 강조형',
     builtin: true,
-    note: '큰 제목 · 노란 키워드 강조 · 세이프존 릴스',
+    note: '큰 제목 · 연노랑 키워드 강조 · 세이프존 릴스',
     patch: {
       title: { sizePct: 11, weight: 900, italic: true, color: '#FFFFFF', boxOn: true, boxOpacity: 0.42, yPct: 29 },
-      caption: { sizePct: 5.2, weight: 900, color: '#FFFFFF', strokeColor: '#000000', strokePct: 8, yPct: 63, emphasisColor: '#FFD166' },
-      emphasize: { keywords: [], numbers: true, english: true },
+      caption: { sizePct: 5.2, weight: 900, color: '#FFFFFF', strokeColor: '#000000', strokePx: 1.5, yPct: 63, zone: 'bottom', maxLines: 2, emphasisColor: '#FFF3A8' },
+      subCaption: { sizePct: 3.4, weight: 800, boxOn: true, boxOpacity: 0.48, color: '#FFF3A8' },
+      emphasize: { keywords: [], numbers: true, english: true, color: '#FFF3A8' },
       safezones: ['reels']
     }
   },
@@ -42,8 +44,9 @@ export const BUILTIN_PRESETS = Object.freeze([
     note: '매장 이름·가격 강조 · 아래 여백 · 세이프존 틱톡',
     patch: {
       title: { sizePct: 9.5, weight: 900, italic: false, color: '#FFF3D6', boxOn: true, boxColor: '#0F2A22', boxOpacity: 0.55, yPct: 30 },
-      caption: { sizePct: 4.8, weight: 800, color: '#FFFFFF', strokeColor: '#0F2A22', strokePct: 6, yPct: 62, emphasisColor: '#7CE3B0', boxOn: true, boxColor: '#000000', boxOpacity: 0.32 },
-      emphasize: { keywords: ['원', '할인', '신메뉴'], numbers: true, english: true },
+      caption: { sizePct: 4.8, weight: 800, color: '#FFFFFF', strokeColor: '#0F2A22', strokePx: 1.25, yPct: 62, zone: 'bottom', maxLines: 2, emphasisColor: '#FFF3A8', boxOn: true, boxColor: '#000000', boxOpacity: 0.32 },
+      subCaption: { sizePct: 3, weight: 700, boxOn: true, boxOpacity: 0.4 },
+      emphasize: { keywords: ['원', '할인', '신메뉴'], numbers: true, english: true, color: '#FFF3A8' },
       safezones: ['tiktok']
     }
   },
@@ -54,8 +57,9 @@ export const BUILTIN_PRESETS = Object.freeze([
     note: '얇은 제목 · 자막 낮게 · 세이프존 네이버클립',
     patch: {
       title: { sizePct: 7.5, weight: 700, italic: false, color: '#FFFFFF', boxOn: false, yPct: 25 },
-      caption: { sizePct: 4.2, weight: 700, color: '#FFFFFF', strokeColor: '#000000', strokePct: 5, yPct: 64, emphasisColor: '#BFD7FF' },
-      emphasize: { keywords: [], numbers: false, english: false },
+      caption: { sizePct: 4.2, weight: 700, color: '#FFFFFF', strokeColor: '#000000', strokePx: 1, yPct: 64, zone: 'bottom', maxLines: 2, emphasisColor: '#FFF3A8', boxOn: false },
+      subCaption: { sizePct: 2.8, weight: 600, boxOn: false, color: '#FFFFFF' },
+      emphasize: { keywords: [], numbers: false, english: false, color: '#FFF3A8' },
       safezones: ['naverclip']
     }
   }
@@ -64,7 +68,7 @@ export const BUILTIN_PRESETS = Object.freeze([
 /* 스타일 섹션만 골라 합친다(폰트는 프리셋에 없으면 그대로) */
 export function applyPresetPatch(settings, patch){
   const next = JSON.parse(JSON.stringify(settings || {}));
-  for (const sec of ['title', 'caption']){
+  for (const sec of ['title', 'caption', 'subCaption']){
     if (patch && patch[sec] && next[sec]){
       for (const [k, v] of Object.entries(patch[sec])){
         if (typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string') next[sec][k] = v;
@@ -72,10 +76,16 @@ export function applyPresetPatch(settings, patch){
     }
   }
   if (patch && patch.emphasize && next.emphasize){
-    next.emphasize = { ...next.emphasize, ...patch.emphasize };
+    const { color, ...rest } = patch.emphasize;
+    next.emphasize = { ...next.emphasize, ...rest };
+    if (color) next.emphasize.color = color;
+    if (color && next.caption) next.caption.emphasisColor = color;
   }
   if (patch && Array.isArray(patch.safezones)){
     next.safezones = patch.safezones.slice();
+  }
+  if (patch && patch.shortform && next.shortform){
+    next.shortform = { ...next.shortform, ...patch.shortform };
   }
   return next;
 }
@@ -116,9 +126,11 @@ export function savePreset(storage, { name, settings }){
     patch: {
       title: settings.title,
       caption: settings.caption,
+      subCaption: settings.subCaption,
       emphasize: settings.emphasize,
       safezones: settings.safezones,
-      audio: settings.audio
+      audio: settings.audio,
+      shortform: settings.shortform
     }
   });
   if (!p) return listPresets(storage);
@@ -149,9 +161,11 @@ export function presetPatchFromSettings(settings){
   return {
     title: JSON.parse(JSON.stringify(settings.title || {})),
     caption: JSON.parse(JSON.stringify(settings.caption || {})),
+    subCaption: JSON.parse(JSON.stringify(settings.subCaption || {})),
     emphasize: JSON.parse(JSON.stringify(settings.emphasize || {})),
     safezones: (settings.safezones || []).slice(),
-    audio: JSON.parse(JSON.stringify(settings.audio || {}))
+    audio: JSON.parse(JSON.stringify(settings.audio || {})),
+    shortform: JSON.parse(JSON.stringify(settings.shortform || {}))
   };
 }
 

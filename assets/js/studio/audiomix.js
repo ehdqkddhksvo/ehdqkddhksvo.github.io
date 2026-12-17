@@ -19,6 +19,138 @@ const round = (v, n = 2) => Math.round(v * 10 ** n) / 10 ** n;
 export function dbToGain(db){ return Math.pow(10, num(db, 0) / 20); }
 export function gainToDb(gain){ const g = Math.max(1e-9, num(gain, 1)); return 20 * Math.log10(g); }
 
+/* ── v48 — 컷(구간)별 음량 균일화 ───────────────────────────
+   최예은 님 확정: "Web Audio API/오디오 분석 기반으로 각 컷의 음량(RMS/피크)을 측정해 컷별 게인을
+   균일화하고, 현장 소리를 날리지 않고 살린 채(필요 시 노이즈 억제/덕킹과 조화) 미리보기 및 내보내기 오디오에 반영."
+   · 클립 단위(-14 LUFS 근사)는 이미 있고, 여기서는 **컷마다** 잰다 — 컷 사이 음량 차이를 줄인다.
+   · 기준은 컷들의 중간값(median)이다. 목표 LUFS 로 통째로 올리는 일은 클립 게인이 맡는다(이중 상승 방지).
+   · 올리고 내리는 폭은 ±maxDb(기본 6dB)로 제한한다 — 말소리가 갑자기 커졌다 작아지는 '펌핑'을 막는다.
+   · 현장 소리는 없애지 않는다(원본 소리를 0으로 두지 않는 설정과 함께 쓴다). */
+
+/* 프레임(20ms 세기) 중 [a,b) 구간만 */
+export function framesInRange(frames, a, b){
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  return (Array.isArray(frames) ? frames : []).filter(f => f && Number.isFinite(f.db) && f.t >= lo - 1e-6 && f.t < hi);
+}
+
+/* 값 목록의 중간값 */
+export function median(values){
+  const a = (values || []).filter(v => Number.isFinite(v)).slice().sort((x, y) => x - y);
+  if (!a.length) return NaN;
+  const mid = Math.floor(a.length / 2);
+  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+}
+
+/**
+ * 컷(프로그램 구간)별 음량을 재고 균일화 게인을 낸다.
+ * @param {{clipIndex:number,srcStart:number,srcEnd:number,outStart:number,duration:number}[]} program
+ * @param {{clipIndex:number,frames:{t:number,db:number}[],noAudio?:boolean}[]} clipFrames  클립별 분석 프레임
+ * @param {{maxDb?:number, minSec?:number}} o
+ * @returns {{cuts:object[], gains:object[], line:string, spreadBefore:number, spreadAfter:number, measured:number}}
+ */
+export function cutLoudness(program, clipFrames, { maxDb = 6, minSec = 0.25 } = {}){
+  const byClip = new Map();
+  for (const cf of clipFrames || []) if (cf) byClip.set(Number(cf.clipIndex), cf);
+  const max = clamp(num(maxDb, 6), 1, 12);
+  const cuts = [];
+  for (const p of program || []){
+    const d = num(p.duration, 0);
+    if (d < Math.max(0.05, num(minSec, 0.25))) continue;
+    const cf = byClip.get(Number(p.clipIndex));
+    const a = num(p.srcStart, 0);
+    const b = num(p.srcEnd, a + d);
+    const frames = cf ? framesInRange(cf.frames, a, b) : [];
+    if (!frames.length){
+      cuts.push({ index: cuts.length + 1, clipIndex: Number(p.clipIndex), start: round(num(p.outStart, 0)), end: round(num(p.outStart, 0) + d),
+        lufs: null, rmsDb: null, peakDb: null, gainDb: 0, silent: true });
+      continue;
+    }
+    const m = loudnessFromFrames(frames);
+    const peak = frames.reduce((mx, f) => Math.max(mx, num(f.db, -100)), -100);
+    cuts.push({
+      index: cuts.length + 1,
+      clipIndex: Number(p.clipIndex),
+      start: round(num(p.outStart, 0)),
+      end: round(num(p.outStart, 0) + d),
+      lufs: Number.isFinite(m.lufs) ? round(m.lufs, 1) : null,
+      rmsDb: round(m.rmsDb, 1),
+      peakDb: round(peak, 1),
+      gainDb: 0,
+      silent: false
+    });
+  }
+  const measured = cuts.filter(c => Number.isFinite(c.lufs));
+  if (!measured.length){
+    return { cuts, gains: cuts.map(c => ({ start: c.start, end: c.end, gainDb: 0 })), line: '컷 음량을 재지 못했습니다(소리 없음)', spreadBefore: 0, spreadAfter: 0, measured: 0 };
+  }
+  const mid = median(measured.map(c => c.lufs));
+  for (const c of cuts){
+    if (!Number.isFinite(c.lufs)){ c.gainDb = 0; continue; }
+    /* 중간값에 맞춰 올리고 내리기 — 폭은 ±maxDb */
+    c.gainDb = round(clamp(mid - c.lufs, -max, max), 1);
+  }
+  const loud = cuts.map(c => (Number.isFinite(c.lufs) ? c.lufs : null)).filter(v => v != null);
+  const after = cuts.filter(c => Number.isFinite(c.lufs)).map(c => c.lufs + c.gainDb);
+  const spreadBefore = round(loud.length > 1 ? Math.max(...loud) - Math.min(...loud) : 0, 1);
+  const spreadAfter = round(after.length > 1 ? Math.max(...after) - Math.min(...after) : 0, 1);
+  return {
+    cuts,
+    gains: cuts.map(c => ({ start: c.start, end: c.end, gainDb: c.gainDb })),
+    line: cutGainLine({ cuts, spreadBefore, spreadAfter, measured: measured.length }),
+    spreadBefore,
+    spreadAfter,
+    measured: measured.length
+  };
+}
+
+/* 화면·보고서 한 줄 */
+export function cutGainLine(res = {}){
+  const cuts = (res.cuts || []).filter(c => Number.isFinite(c.lufs));
+  if (!cuts.length) return '컷별 음량 없음';
+  const up = cuts.filter(c => c.gainDb > 0.1).map(c => c.gainDb);
+  const down = cuts.filter(c => c.gainDb < -0.1).map(c => c.gainDb);
+  const range = up.length || down.length
+    ? `${up.length ? '+' + round(Math.max(...up), 1) : ''}${up.length && down.length ? ' / ' : ''}${down.length ? round(Math.min(...down), 1) : ''}dB`
+    : '0dB';
+  return `컷 ${cuts.length}곳 음량 맞춤(보정 ${range}) · 차이 ${res.spreadBefore == null ? 0 : res.spreadBefore}dB → ${res.spreadAfter == null ? 0 : res.spreadAfter}dB`;
+}
+
+/* 컷별 게인을 GainNode 자동화로 건다(내보내기) — 컷 경계마다 짧은 램프
+   offset(v48 교차검수 P1): 자동화 시각의 기준점(초). AudioContext 는 페이지 하나에 공유되어
+   분석·미리보기로 이미 currentTime 이 흘러 있으므로, 0초 기준으로 걸면 모든 이벤트가 '과거'가 되어
+   마지막 값 하나로 붕괴한다(내보낸 파일에서 컷별 게인이 사라지던 원인).
+   내보내기는 녹음을 시작한 시각(ac.currentTime)을 offset 으로 넘긴다. */
+export function scheduleCutGains(param, gains, { attack = 0.03, offset = 0 } = {}){
+  if (!param) return [];
+  const a = Math.max(0.005, num(attack, 0.03));
+  const t0 = Math.max(0, num(offset, 0));
+  try { param.cancelScheduledValues(0); } catch (e){ /* */ }
+  const list = (gains || []).filter(g => g && Number.isFinite(g.start));
+  let prev = list.length ? num(list[0].gainDb, 0) : 0;
+  try { param.setValueAtTime(dbToGain(prev), t0); } catch (e){ /* */ }
+  for (const g of list){
+    const t = t0 + Math.max(0, num(g.start, 0));
+    const gain = dbToGain(num(g.gainDb, 0));
+    try {
+      param.setValueAtTime(dbToGain(prev), Math.max(t0, t - a));
+      param.linearRampToValueAtTime(gain, t);
+    } catch (e){ /* 자동화 미지원 */ }
+    prev = num(g.gainDb, 0);
+  }
+  return list;
+}
+
+/* 컷 하나의 게인(미리보기 계산용) */
+export function cutGainAt(t, gains){
+  let g = 0;
+  for (const one of gains || []){
+    if (t >= num(one.start, 0) - 1e-6) g = num(one.gainDb, 0);
+    else break;
+  }
+  return g;
+}
+
 /* ── K-weighting (ITU-R BS.1770) — 48kHz 기준 계수를 임의 샘플레이트로 계산한다 ── */
 export function kWeightingCoeffs(sampleRate = 48000){
   const sr = Math.max(8000, num(sampleRate, 48000));
@@ -184,10 +316,11 @@ export function duckGainAt(t, spans, opts = {}){
   return 1;
 }
 
-/* GainNode 자동화에 덕킹 곡선을 건다(미리보기·내보내기 공용) */
-export function scheduleDucking(param, spans, { duration = 0, depthDb = 9, attack = 0.15, release = 0.45, pre = 0.1, post = 0.25, baseMs = 0 } = {}){
+/* GainNode 자동화에 덕킹 곡선을 건다(미리보기·내보내기 공용)
+   offset(v48 교차검수 P1): 내보내기는 녹음 시작 시각을 넘긴다(공유 AudioContext 의 currentTime 기준). */
+export function scheduleDucking(param, spans, { duration = 0, depthDb = 9, attack = 0.15, release = 0.45, pre = 0.1, post = 0.25, baseMs = 0, offset = 0 } = {}){
   if (!param) return [];
-  const t0 = Math.max(0, num(baseMs, 0)) / 1000;
+  const t0 = Math.max(0, num(offset, 0)) + Math.max(0, num(baseMs, 0)) / 1000;
   const pts = duckPoints(spans, { duration, depthDb, attack, release, pre, post });
   try { param.cancelScheduledValues(t0); } catch (e){ /* */ }
   try { param.setValueAtTime(1, t0); } catch (e){ /* */ }

@@ -9,12 +9,13 @@
      세이프존 가이드는 **여기서 그리지 않는다**(미리보기 전용 — 내보내기에 절대 넣지 않는다).
    ───────────────────────────────────────────────────────────── */
 import {
-  drawBackdrop, drawTextBlock, drawRichTextLine, layoutFor, layoutForCaption,
+  drawBackdrop, drawTextBlock, drawRichTextLine, drawRichCaption, layoutFor, layoutForCaption,
+  layoutSubCaption, drawSubCaption, subReservePx,
   drawWatermark, drawOverlayMedia, drawCtaCard, drawChromaVideo
 } from './render.js';
 import { chainFor, recordDest, resume, audioCtx } from './audiobus.js';
-import { buildVoiceChain, scheduleDucking, gatePoints, dbToGain } from './audiomix.js';
-import { captionRuns } from './captions.js';
+import { buildVoiceChain, scheduleDucking, scheduleCutGains, gatePoints, dbToGain } from './audiomix.js';
+import { captionRuns, captionLines } from './captions.js';
 import { TEXT_REF } from './title-layout.js';
 
 const MIME_CANDIDATES = [
@@ -128,10 +129,26 @@ export function createFrameRenderer(o = {}){
     ? layoutFor(ctx, o.title.style, o.title.text, { width, height, maxLines: 2 })
     : null;
   const capCache = new Map();
+  const captionMaxLines = Math.max(1, Number(o.captionMaxLines) || 2);
+  /* v48 — 소자막(큰 자막 바로 위) — 같은 계산으로 미리보기·내보내기·표지가 1:1 */
+  const subStyle = o.subCaption && o.subCaption.style ? o.subCaption.style : null;
+  const subText = o.subCaption ? String(o.subCaption.text || '') : '';
+  const subWhen = (o.subCaption && o.subCaption.when) || 'caption';
+  /* 교차검수 P2 — 위 위치에서는 소자막이 앉을 자리를 비워 두고 큰 자막을 내린다 */
+  const subReserve = subReservePx(ctx, subStyle, subText, { width, height });
   const captionLayout = (text) => {
-    if (!text) return null;
-    if (!capCache.has(text)) capCache.set(text, layoutForCaption(ctx, o.captionStyle, text, { width, height, maxLines: 1 }));
-    return capCache.get(text);
+    const lines = Array.isArray(text) ? text : String(text || '').split('\n');
+    if (!lines.filter(Boolean).length) return null;
+    const key = lines.join('\n');
+    if (!capCache.has(key)) capCache.set(key, layoutForCaption(ctx, o.captionStyle, lines, { width, height, maxLines: captionMaxLines, titleLayout, reserveTopPx: subReserve }));
+    return capCache.get(key);
+  };
+  const subCache = new Map();
+  const subLayout = (mainLayout) => {
+    if (!subStyle || !String(subText).trim()) return null;
+    const key = `${mainLayout ? Math.round(mainLayout.box.y) : 'none'}`;
+    if (!subCache.has(key)) subCache.set(key, layoutSubCaption(ctx, subStyle, subText, { width, height, mainLayout, gapPct: subStyle.gapPct, titleLayout }));
+    return subCache.get(key);
   };
   const keywords = (o.keywords || []).slice();
   const emphasisColor = o.emphasisColor;
@@ -165,11 +182,17 @@ export function createFrameRenderer(o = {}){
     if (titleLayout) drawTextBlock(ctx, titleLayout, o.title.style, 1);
 
     const cap = o.captionAt ? o.captionAt(outT) : null;
-    const cl = cap ? captionLayout(cap.text) : null;
+    const capLines = cap ? captionLines(cap) : [];
+    const cl = capLines.length ? captionLayout(capLines) : null;
     if (cl){
-      const runs = captionRuns(cap.text, { keywords, emphasizeNumbers: o.emphasizeNumbers !== false, emphasizeEnglish: o.emphasizeEnglish !== false });
-      if (runs.some(r => r.emphasis)) drawRichTextLine(ctx, cl, o.captionStyle, runs, { scale: 1, emphasisColor });
+      const runsPerLine = capLines.map(line => captionRuns(line, { keywords, emphasizeNumbers: o.emphasizeNumbers !== false, emphasizeEnglish: o.emphasizeEnglish !== false }));
+      if (runsPerLine.some(runs => runs.some(r => r.emphasis))) drawRichCaption(ctx, cl, o.captionStyle, runsPerLine, { scale: 1, emphasisColor });
       else drawTextBlock(ctx, cl, o.captionStyle, 1);
+    }
+    /* 소자막 — 큰 자막 바로 위(자막이 없을 땐 제목·얼굴 자리를 피해 화면 가운데 위) */
+    if (subStyle && (subWhen === 'always' || cl)){
+      const sl = subLayout(cl);
+      if (sl) drawSubCaption(ctx, sl, subStyle, 1);
     }
     if (o.watermarkImage && o.watermark && o.watermark.on !== false){
       drawWatermark(ctx, o.watermarkImage, { width, height, ...o.watermark });
@@ -184,7 +207,7 @@ export function createFrameRenderer(o = {}){
     }
   };
 
-  return { canvas, ctx, width, height, scale, titleLayout, drawFrame, drawCta, captionLayout };
+  return { canvas, ctx, width, height, scale, titleLayout, drawFrame, drawCta, captionLayout, subLayout };
 }
 
 /**
@@ -231,11 +254,19 @@ export async function exportProgram(o = {}){
   const audio = o.audio || {};
   const aDest = audio.mode === 'mute' ? null : recordDest();
   const hooked = [];
+  const cutNodes = [];
   const playing = [];
   const voiceChains = [];
+  /* v48 교차검수 P1 — GainNode 자동화(컷별 게인·게이트·덕킹)는 '내보내기 시작 시각'을 기준으로 걸어야 한다.
+     AudioContext 는 페이지에 하나(공유)라 분석·미리보기로 currentTime 이 이미 흘러 있고, 0초 기준으로 걸면
+     모든 예약이 과거 시각이 되어 마지막 값 하나로 붕괴한다(= 내보낸 파일에 컷별 게인이 반영되지 않던 원인).
+     그래서 노드를 만들 때는 '무엇을 걸지'만 모아 두고, 녹음이 시작된 뒤 실제 시각을 붙여 한꺼번에 건다. */
+  const automation = [];
   let audioUsed = false;          /* 소리가 하나도 안 붙으면 오디오 트랙을 빼고 녹화한다(빈 오디오로 인코더가 멈추는 것 방지) */
 
-  /* 원본 소리 — 클립마다 음량 자동 맞춤(-14 LUFS 근사)과 잡음 제거·게이트를 건다 */
+  /* 원본 소리 — 클립마다 음량 자동 맞춤(-14 LUFS 근사)과 잡음 제거·게이트를 건다.
+     v48 — 컷(구간)별 음량 균일화: 클립마다 GainNode 하나를 더 두고 컷 경계에서 게인을 바꾼다. */
+  const cutGains = audio.cutGains && audio.cutGains.length ? audio.cutGains : [];
   if (aDest && audio.mode !== 'replace' && audio.mode !== 'mute'){
     const seen = new Set();
     for (const p of program){
@@ -246,6 +277,7 @@ export async function exportProgram(o = {}){
       if (!ch) continue;
       const gainDbValue = Number((audio.clipGains || {})[p.clipIndex] || 0);
       let out = ch.gain;
+      let denoiseNode = null;
       if (audio.denoise && audio.denoise !== 'off'){
         const ac = audioCtx();
         const limit = ac ? buildVoiceChain(ac, { denoise: audio.denoise, gainDb: gainDbValue }) : null;
@@ -254,6 +286,7 @@ export async function exportProgram(o = {}){
           ch.source.connect(limit.input);
           limit.output.connect(ch.gain);
           out = limit.gain;
+          denoiseNode = limit;
           voiceChains.push(limit);
         }
       }
@@ -261,12 +294,20 @@ export async function exportProgram(o = {}){
       /* 게이트 — 분석한 20ms 세기로 임계값 아래를 줄인다(내보내기에서만) */
       const gate = audio.gate && audio.gate[p.clipIndex];
       if (gate && gate.length && out){
-        try {
-          out.gain.cancelScheduledValues(0);
-          out.gain.setValueAtTime(gate[0].gain, 0);
-          for (const pt of gate) out.gain.linearRampToValueAtTime(Math.max(0.001, pt.gain), Math.max(0, pt.t));
-        } catch (e){ /* 자동화 미지원 */ }
-        try { out.gain.setValueAtTime(gate[gate.length - 1].gain, Math.max(0.001, audio.duration || 0)); } catch (e){ /* */ }
+        automation.push({ kind: 'gate', param: out.gain, points: gate, duration: Math.max(0.001, Number(audio.duration) || 0) });
+      }
+      /* v48 — 컷별 게인(게이트·잡음 제거와 부딪히지 않게 별도 GainNode) */
+      if (cutGains.length){
+        const ac = audioCtx();
+        const cutNode = ac ? ac.createGain() : null;
+        if (cutNode){
+          const upstream = denoiseNode ? denoiseNode.output : ch.source;
+          try { upstream.disconnect(); } catch (e){ /* */ }
+          upstream.connect(cutNode);
+          cutNode.connect(ch.gain);
+          automation.push({ kind: 'cut', param: cutNode.gain, gains: cutGains, attack: 0.03 });
+          cutNodes.push(cutNode);
+        }
       }
       ch.gain.connect(aDest);
       hooked.push(ch.gain);
@@ -292,7 +333,10 @@ export async function exportProgram(o = {}){
       const ch = chainFor(s.el);
       if (!ch) continue;
       ch.gain.gain.value = Math.max(0, Math.min(1, dbToGain(s.gainDb == null ? -6 : s.gainDb)));
-      if (s.duck) scheduleDucking(ch.gain.gain, s.spans || [], { depthDb: s.duckDb == null ? 9 : s.duckDb, duration: s.duration || 0, baseMs: s.baseMs || 0 });
+      if (s.duck) automation.push({
+        kind: 'duck', param: ch.gain.gain, spans: s.spans || [],
+        depthDb: s.duckDb == null ? 9 : s.duckDb, duration: s.duration || 0, baseMs: s.baseMs || 0
+      });
       ch.gain.connect(aDest);
       hooked.push(ch.gain);
       audioUsed = true;
@@ -310,6 +354,27 @@ export async function exportProgram(o = {}){
   recorder.start(400);
 
   await resume();
+  /* v48 교차검수 P1 — 녹음이 시작된 지금의 AudioContext 시각을 기준점으로 자동화를 건다.
+     (녹화 시작과 첫 재생 사이의 짧은 틈은 앞당김 50ms 로 흡수한다 — 컷 경계 오차 0.2초 이내) */
+  const clock = audioCtx();
+  const startAt = clock ? clock.currentTime + 0.05 : 0;
+  for (const job of automation){
+    try {
+      if (job.kind === 'cut'){
+        scheduleCutGains(job.param, job.gains, { attack: job.attack, offset: startAt });
+      } else if (job.kind === 'duck'){
+        scheduleDucking(job.param, job.spans, {
+          depthDb: job.depthDb, duration: job.duration, baseMs: job.baseMs, offset: startAt
+        });
+      } else if (job.kind === 'gate' && job.points.length){
+        const pts = job.points;
+        job.param.cancelScheduledValues(0);
+        job.param.setValueAtTime(pts[0].gain, startAt);
+        for (const pt of pts) job.param.linearRampToValueAtTime(Math.max(0.001, pt.gain), startAt + Math.max(0, pt.t));
+        job.param.setValueAtTime(pts[pts.length - 1].gain, startAt + job.duration);
+      }
+    } catch (e){ /* 자동화 미지원 브라우저 — 소리 크기는 그대로 */ }
+  }
   if (audio.voiceEl && (audio.mode === 'replace' || audio.mode === 'mix')){
     try { audio.voiceEl.currentTime = 0; await audio.voiceEl.play(); playing.push(audio.voiceEl); } catch (e){ /* */ }
   }
@@ -403,6 +468,7 @@ export async function exportProgram(o = {}){
     if (recorder.state !== 'inactive') recorder.stop();
     await stopped;
     for (const t of tracks){ try { t.stop(); } catch (e){ /* */ } }
+    for (const n of cutNodes){ try { n.disconnect(); } catch (e){ /* */ } }
   }
 
   const blob = new Blob(chunks, { type: rec.mime.split(';')[0] });
@@ -459,6 +525,8 @@ export function exportLimitLines(){
     '내보내기는 실시간 녹화입니다 — 결과 길이만큼 시간이 걸리고, 세로 4K는 기기에 따라 프레임이 떨어질 수 있습니다(1080 권장).',
     '잡음 제거는 Web Audio 필터(하이패스·노치·컴프레서)와 세기 기반 게이트입니다 — AI/ML 잡음 분리보다 약합니다(말소리가 먹먹해질 수 있음).',
     '음량 자동 맞춤은 ITU-R BS.1770 의 K-weighting·게이팅을 옮긴 근사 LUFS 입니다 — 정밀 측정기(±0.1 LU)가 아닙니다.',
+    '컷별 음량 균일화는 컷마다 잰 근사 LUFS 의 중간값에 맞춰 ±6dB 안에서 고릅니다 — 현장 소리를 없애지 않고 그대로 살립니다.',
+    '소자막은 앱 내보내기(캔버스)에 1:1로 그려집니다. FFmpeg 지침의 자막 굽기는 큰 자막만 굽습니다.',
     '표지 PNG 에는 세이프존 가이드가 들어가지 않습니다. 세이프존은 미리보기 전용입니다.'
   ];
 }

@@ -288,7 +288,7 @@ async function mountBlog(el, area, tab, ui, ctx){
   }
   panel.innerHTML = `<div class="card"><p class="sub">원고 목록을 불러오는 중…</p></div>`;
   try {
-    const mod = await import('../../blog-prep-view.js?v=47-sync1');
+    const mod = await import('../../blog-prep-view.js?v=48-sync1');
     /* ?v=43-sync1 — 앱 버전은 43 그대로(열려 있는 PR #36 이 v44 를 쓴다). 시트 자동 동기화 패치가
        브라우저 캐시의 옛 파일로 열리지 않도록 이 화면 모듈만 표시를 바꿔 받는다. */
     const host = document.createElement('div');
