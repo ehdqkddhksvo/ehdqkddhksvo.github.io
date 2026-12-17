@@ -526,6 +526,59 @@ html[data-theme="dark"] .echip.on{color:#B9E2CE}
 .hrws.editing .wshd,.hrws.editing .wsrow{min-width:440px}
 .hrws.editing .days .d{height:38px}
 .footnote .saved{color:var(--muted)}
+
+/* ── v49 — 근무표 사진 OCR (사진 끌어놓기 · 수정 가능한 미리보기 시트) ──
+   칸은 44px 이상 터치 영역, 좁은 화면에서는 표만 가로로 민다(페이지는 넘치지 않음). */
+.card.ocdrop{outline:2px dashed color-mix(in srgb,var(--dg-500) 55%,transparent);outline-offset:3px;
+  background:color-mix(in srgb,var(--dg-500) 5%,var(--card))}
+#modal .ocrsheet{max-width:min(800px,100%);gap:8px}
+#modal .ocrsheet .ocrsub{margin:0;font-size:11px;color:var(--muted);line-height:1.5}
+.ocrhd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ocrhd label{display:inline-flex;align-items:center;gap:6px;font:600 10.5px/1 var(--font);color:var(--muted)}
+.ocrhd input[type="date"]{min-height:40px;padding:0 8px;border-radius:9px;border:1px solid var(--line);
+  background:var(--card);color:var(--text);font:700 12px/1 var(--font)}
+.ocrstat{margin-left:auto;font:700 11px/1.3 var(--font);color:var(--text)}
+.ocrwarn{padding:8px 11px;border-radius:10px;border:1px solid color-mix(in srgb,var(--warn) 34%,transparent);
+  background:color-mix(in srgb,var(--warn) 9%,var(--card));font-size:11px;line-height:1.45;color:var(--text)}
+.ocrwarn b{font-weight:800;color:color-mix(in srgb,var(--warn) 72%,var(--text))}
+.ocrwarn ul{margin:3px 0 0;padding-left:16px;display:grid;gap:2px}
+.ocrscroll{overflow-x:auto;overflow-y:visible;max-width:100%;border:1px solid var(--line);border-radius:11px;background:var(--card)}
+.ocrgrid{border-collapse:separate;border-spacing:0;min-width:770px;width:100%;font:600 11px/1.2 var(--font)}
+.ocrgrid th{padding:6px 4px;font:700 10px/1.2 var(--font);color:var(--muted);text-align:center;
+  border-bottom:1px solid var(--line);background:var(--ivory-100);position:sticky;top:0;z-index:1}
+.ocrgrid th.ocname{text-align:left;padding-left:8px;min-width:104px}
+.ocrgrid td{padding:3px 3px;border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent);text-align:center;vertical-align:middle}
+.ocrgrid tr:last-child td{border-bottom:0}
+.ocrgrid tr.low td{background:color-mix(in srgb,var(--warn) 6%,transparent)}
+.ocrgrid .ocname{text-align:left;padding-left:8px;min-width:104px;white-space:nowrap}
+.ocnm{font:700 11.5px/1.2 var(--font);color:var(--text)}
+.ocmini{display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;margin-left:2px;
+  padding:0 5px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--muted);
+  font:700 10px/1 var(--font);cursor:pointer;touch-action:manipulation}
+.ocmini:hover{background:var(--ivory-100)}
+.ocmini.del{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 28%,transparent);font-size:14px}
+input.ocn{width:100px;min-height:36px;padding:0 6px;border-radius:8px;border:1px solid var(--line);
+  background:var(--card);color:var(--text);font:700 11.5px/1 var(--font)}
+input.occ{width:74px;min-height:44px;padding:0 2px;border-radius:8px;border:1px solid var(--line);
+  background:var(--card);color:var(--text);text-align:center;font:700 9px/1.15 var(--font);letter-spacing:-.05em}
+input.occ:focus,input.ocn:focus{outline:2px solid var(--dg-500);outline-offset:1px;border-color:transparent}
+input.occ::placeholder{font-weight:600;color:var(--faint)}
+.ocrgrid .och{font:700 10.5px/1 var(--font);color:var(--muted);width:58px;white-space:nowrap}
+.ocrgrid .och .ocsheet{display:block;margin-top:3px;font:700 8.5px/1 var(--font);color:var(--faint);white-space:nowrap}
+.ocrgrid .och .ocdisc{display:block;margin-top:3px;font:700 8.5px/1 var(--font);color:color-mix(in srgb,var(--warn) 78%,var(--text));white-space:nowrap}
+.ocrgrid .occertv{font:700 9.5px/1 var(--font);color:var(--muted);width:52px;white-space:nowrap}
+.ocrgrid .ocdash{color:var(--faint)}
+.ocrgrid .occonf{width:52px}
+.occf{font:700 9px/1.1 var(--font);color:var(--faint);display:inline-block}
+.occf.low{color:var(--warn);font-weight:800}
+.ocflag{display:inline-block;margin-left:4px;padding:2px 5px;border-radius:999px;font:700 8.5px/1 var(--font);
+  background:color-mix(in srgb,var(--warn) 14%,transparent);color:color-mix(in srgb,var(--warn) 78%,var(--text))}
+.ocrhint{display:none}
+@media (max-width:560px){ .ocrhint{display:block;margin:6px 0 0;font-size:10px;color:var(--muted);line-height:1.4} }
+.ocracts{display:flex;gap:6px;flex-wrap:wrap}
+.ocracts .mini2{min-height:44px}
+pre.ocrraw{margin:0;padding:9px 11px;border-radius:10px;border:1px dashed var(--line);background:var(--ivory-100);
+  font:500 10.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);max-height:220px;overflow:auto;white-space:pre-wrap}
 .certb{display:inline-flex;align-items:center;gap:2px;padding:3px 6px;border-radius:999px;font:700 9px/1 var(--font);
   white-space:nowrap;background:var(--ivory-200);color:var(--muted);border:1px solid transparent}
 .certb b{font-weight:800}

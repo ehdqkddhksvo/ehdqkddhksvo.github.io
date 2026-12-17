@@ -34,12 +34,15 @@ import {
 
 const WD = ['월', '화', '수', '목', '금', '토', '일'];
 const ACCEPT = '.xls,.xlsx,.xlsm,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12';
+const IMG_ACCEPT = 'image/png,image/jpeg,image/webp,image/*';
 const MAX_MB = 8;
+const IMG_MAX_MB = 12;
 
 export async function mount(host, ctx){
   const S = {
     weeks: [], idx: -1, err: '', loading: true, source: '', busy: '',
-    edit: false, draft: null, sel: null, dirty: false, savBusy: false
+    edit: false, draft: null, sel: null, dirty: false, savBusy: false,
+    /* v49 — 근무표 사진 OCR */ ocrNote: '', ocrBusy: false
   };
   host.innerHTML = '';
   if (!ctx.user){
@@ -55,23 +58,32 @@ export async function mount(host, ctx){
   fileInput.setAttribute('aria-label', '근무표 엑셀 파일 선택');
   host.appendChild(fileInput);
 
+  /* v49 — 근무표 사진(이미지) 입력. 고른 파일은 브라우저 안에서만 읽는다 */
+  const imgInput = document.createElement('input');
+  imgInput.type = 'file';
+  imgInput.accept = IMG_ACCEPT;
+  imgInput.hidden = true;
+  imgInput.setAttribute('aria-label', '근무표 사진 선택');
+  host.appendChild(imgInput);
+  const attachInputs = () => { host.appendChild(fileInput); host.appendChild(imgInput); };
+
   const cur = () => S.weeks.length ? S.weeks[Math.max(0, Math.min(S.idx, S.weeks.length - 1))] : null;
   const rowsNow = () => S.edit && Array.isArray(S.draft) ? S.draft : (cur() ? cur().rows : []);
   const canEdit = w => !!w && w.source !== 'legacy';
 
   function draw(){
-    if (S.loading){ host.innerHTML = '<div class="card"><p class="sub">근무표를 불러오는 중…</p></div>'; host.appendChild(fileInput); return; }
+    if (S.loading){ host.innerHTML = '<div class="card"><p class="sub">근무표를 불러오는 중…</p></div>'; attachInputs(); return; }
     if (S.err){
       host.innerHTML = `<div class="card"><div class="hd"><div><h3>주간 근무표</h3></div>${uploadBtn()}</div>
         ${stateBox('error', { sub: S.err, need: '/secure/hr/schedules' })}
         <div class="btnrow"><button class="btn sm" type="button" data-retry>다시 시도</button></div></div>`;
-      host.appendChild(fileInput); wire(); return;
+      attachInputs(); wire(); return;
     }
     if (!S.weeks.length){
       host.innerHTML = `<div class="card"><div class="hd"><div><h3>주간 근무표</h3><p class="sub">아직 등록된 주간 근무표가 없습니다</p></div>${uploadBtn()}</div>
-        <p class="sub" style="margin-top:8px">엑셀 근무표(.xls·.xlsx·.xlsm)를 올리면 이번 주 명단과 보건증 만료일이 표시됩니다.</p>
+        <p class="sub" style="margin-top:8px">엑셀 근무표(.xls·.xlsx·.xlsm)를 올리거나, 근무표 사진(PNG·JPG·WEBP)을 읽어 표로 만들 수 있습니다.</p>
         <p class="footnote" style="margin-top:8px">원본 양식 · 근무 인원 명단/직원/C.S.R/신입 섹션 · A=이름, D~Q=요일별 출근·퇴근, R=시간, S=보건증 만료일</p></div>`;
-      host.appendChild(fileInput); wire(); return;
+      attachInputs(); wire(); return;
     }
     const w = cur();
     const rows = rowsNow();
@@ -109,8 +121,9 @@ export async function mount(host, ctx){
         ${w.uploadedAt ? `<p class="footnote" style="margin-top:6px">업로드 ${esc(String(w.uploadedAt).slice(0, 10))}${w.sourceFile ? ' · ' + esc(w.sourceFile) : ''}`
           + `${w.editedAt ? ' · 수정 ' + esc(String(w.editedAt).slice(0, 10)) : ''}</p>` : ''}
       </div>
-      <div class="footnote">값은 엑셀 원본 표기 그대로입니다(출근·퇴근 시각은 10.5→10:30 으로만 바꿈). ✏️ 근무표 수정에서 바꾼 값의 실근무 시간은 출근–퇴근 차이로 다시 계산합니다.</div>`;
-    host.appendChild(fileInput);
+      <div class="footnote">값은 엑셀 원본 표기 그대로입니다(출근·퇴근 시각은 10.5→10:30 으로만 바꿈). ✏️ 근무표 수정에서 요일을 바꾼 줄만 출근–퇴근 차이로 다시 계산하고, 고치지 않은 줄의 실근무 시간(휴게 차감)은 그대로 둡니다.
+        📷 근무표 사진을 끌어다 놓아도 표로 만들 수 있습니다.</div>`;
+    attachInputs();
     wire();
   }
 
@@ -119,7 +132,10 @@ export async function mount(host, ctx){
   }
 
   function uploadBtn(){
-    return `<button class="mini-btn" type="button" data-upload${S.busy || S.edit ? ' disabled' : ''}>${S.busy ? esc(S.busy) : '+ 업로드'}</button>`;
+    const off = S.busy || S.edit || S.ocrBusy ? ' disabled' : '';
+    const photo = S.ocrBusy ? '인식 중…' : '📷 사진';
+    return `<button class="mini-btn" type="button" data-ocr${off} title="근무표 사진(PNG·JPG·WEBP)을 읽어 수정 가능한 표로 만듭니다">${photo}</button>
+      <button class="mini-btn" type="button" data-upload${S.busy || S.edit ? ' disabled' : ''}>${!S.ocrBusy && S.busy ? esc(S.busy) : '+ 업로드'}</button>`;
   }
 
   /* 편집 툴바 — 눈에 띄는 '✏️ 근무표 수정' · 편집 중에는 저장/취소 */
@@ -136,6 +152,7 @@ export async function mount(host, ctx){
       <button class="mini-btn primary editbtn" type="button" data-edit${off ? ' disabled' : ''}
         title="${off ? '기존 원본(weeklySchedules) 주차는 엑셀을 올린 뒤 수정할 수 있습니다' : '요일별 근무를 직접 고칩니다'}">✏️ 근무표 수정</button>
       ${off ? '<span class="editmode">기존 원본 주차 — 엑셀을 올리면 수정할 수 있습니다</span>' : ''}
+      ${S.ocrNote ? `<span class="editmode" data-ocrnote role="status">${esc(S.ocrNote)}</span>` : ''}
     </div>`;
   }
 
@@ -179,6 +196,7 @@ export async function mount(host, ctx){
 
   function wire(){
     host.querySelector('[data-upload]')?.addEventListener('click', () => fileInput.click());
+    host.querySelector('[data-ocr]')?.addEventListener('click', () => imgInput.click());
     host.querySelector('[data-retry]')?.addEventListener('click', () => { load(); });
     host.querySelector('[data-prev]')?.addEventListener('click', () => { S.idx = Math.max(0, S.idx - 1); S.sel = null; draw(); });
     host.querySelector('[data-next]')?.addEventListener('click', () => { S.idx = Math.min(S.weeks.length - 1, S.idx + 1); S.sel = null; draw(); });
@@ -197,6 +215,21 @@ export async function mount(host, ctx){
     host.querySelector('[data-apply]')?.addEventListener('click', applyTimes);
     host.querySelector('[data-close-editor]')?.addEventListener('click', () => { S.sel = null; draw(); });
     host.querySelectorAll('.wsedt-t input').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') applyTimes(); }));
+    /* v49 — 사진을 카드에 끌어다 놓아도 근무표로 만든다 */
+    const card = host.querySelector('.hrsch') || host.querySelector('.card');
+    if (card){
+      const hasFiles = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+      card.addEventListener('dragover', e => { if (hasFiles(e)){ e.preventDefault(); card.classList.add('ocdrop'); } });
+      card.addEventListener('dragleave', () => card.classList.remove('ocdrop'));
+      card.addEventListener('drop', e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault(); card.classList.remove('ocdrop');
+        const f = e.dataTransfer.files && e.dataTransfer.files[0];
+        if (!f) return;
+        if (/\.(xls|xlsx|xlsm)$/i.test(f.name)){ ctx.toast('엑셀 근무표는 + 업로드로 올려 주세요'); return; }
+        handleImage(f);
+      });
+    }
   }
 
   function enterEdit(){
@@ -259,7 +292,7 @@ export async function mount(host, ctx){
     const lists = [
       { title: weekRange(w.week, w.weekEnd) + ' · ' + S.draft.length + '명',
         text: `바뀐 직원 ${diff.changed.length}명 · 셀 ${diff.cells}개` },
-      { title: '실근무 합계', text: `주 ${hoursLabel(diff.hoursFrom)}h → ${hoursLabel(diff.hoursTo)}h (출근–퇴근 차이로 계산)` },
+      { title: '실근무 합계', text: `주 ${hoursLabel(diff.hoursFrom)}h → ${hoursLabel(diff.hoursTo)}h (근무표에 저장되는 시간 기준)` },
       { title: '보건증 만료일', text: `${certsKept}명 값 그대로 유지 · 인사 > 보건증 탭의 연동 값은 건드리지 않습니다` },
       { title: '제외 항목', text: confirmExcluded() }
     ];
@@ -333,6 +366,172 @@ export async function mount(host, ctx){
       ctx.toast('파일을 읽지 못했습니다 · ' + String(e.message || e).slice(0, 80), 3600);
     }
   });
+
+  /* ── v49 — 근무표 사진 OCR (무료 · 브라우저 안) ─────────────────
+     흐름: 사진 선택/끌어놓기 → 전처리(업스케일·회색조·대비) → Tesseract(kor+eng) →
+           파서(hr/schedule-ocr.js) → 수정 가능한 미리보기 시트 → '근무표에 반영' →
+           기존 경로 securePut('hr/schedules/{week}') (엑셀 가져오기와 같은 저장 모양). */
+
+  imgInput.addEventListener('change', () => {
+    const file = imgInput.files && imgInput.files[0];
+    imgInput.value = '';
+    if (file) handleImage(file);
+  });
+
+  function setOcrNote(note, busy){
+    S.ocrNote = String(note || '');
+    S.ocrBusy = !!busy;
+    S.busy = busy ? String(note || '사진 읽는 중…') : '';
+    const el = host.querySelector('[data-ocrnote]');
+    if (el) el.textContent = S.ocrNote;
+  }
+
+  async function handleImage(file){
+    if (!file) return;
+    if (S.edit){ ctx.toast('편집 중에는 사진을 읽을 수 없습니다 · 저장 또는 취소를 먼저 눌러 주세요', 3200); return; }
+    if (S.ocrBusy){ ctx.toast('이미 사진을 읽고 있습니다'); return; }
+    const isImage = /^image\//.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name);
+    if (!isImage){ ctx.toast('근무표 사진(PNG·JPG·WEBP)만 읽을 수 있습니다'); return; }
+    if (file.size > IMG_MAX_MB * 1048576){ ctx.toast('사진이 너무 큽니다 · ' + (file.size / 1048576).toFixed(1) + 'MB (' + IMG_MAX_MB + 'MB 이하)'); return; }
+    await runOcr(file, 'auto');
+  }
+
+  async function runOcr(file, mode){
+    if (S.ocrBusy) return;
+    S.ocrBusy = true;
+    setOcrNote('사진 준비 중…', true);
+    draw();
+    try {
+      const [pp, eng] = await Promise.all([
+        import('../hr/ocr-preprocess.js'),
+        import('../hr/ocr-engine.js')
+      ]);
+      const pre = await pp.preprocessImage(file, mode);
+      const socr = await import('../hr/schedule-ocr.js');
+      /* ① 표 사진이면 격자를 찾아 칸마다 읽는다 — 색칠 휴무 칸·[출근|퇴근] 두 칸·워터마크 때문에
+            글자만 읽으면 요일이 밀린다. 격자를 못 찾으면 ② 글자 읽기로 되돌아간다. */
+      const table = await readTablePhoto(pre, eng, socr);
+      let parsed = table.parsed;
+      let rawText = table.rawText || '';
+      if (!parsed || !(parsed.rows || []).length){
+        setOcrNote(pp.planLabel(pre.plan) + ' · 글자 인식 중…', true);
+        const payload = await eng.recognize(pre.canvas, {
+          onProgress: (p, label) => setOcrNote((label || '읽는 중') + (p ? ' ' + Math.round(p * 100) + '%' : ''), true)
+        });
+        parsed = socr.parseScheduleOcrPayload(payload, { today: todayKst(), engine: payload.engine });
+        rawText = payload.text;
+      }
+      S.ocrBusy = false; setOcrNote('');
+      draw();
+      const preview = socr.buildOcrPreview(parsed, {
+        rawText, sourceFile: file.name,
+        mode: pp.planLabel(pre.plan) + (table.cells ? ` · 표 칸별 ${table.cells}칸` : ''),
+        engine: eng.engineLabel()
+      });
+      const sheetMod = await import('../hr/ocr-sheet.js');
+      sheetMod.openOcrSheet({
+        preview,
+        engineLabel: eng.engineLabel(),
+        rawText,
+        onRetake: next => runOcr(file, next),
+        onApply: (edited, errBox) => saveOcrWeek(file, edited, errBox)
+      });
+    } catch (e){
+      S.ocrBusy = false; setOcrNote('');
+      draw();
+      ctx.toast('사진을 읽지 못했습니다 · ' + String(e.message || e).slice(0, 90), 4000);
+    }
+  }
+
+  /* 지금까지 저장된 근무표의 직원 이름 — 사진의 이름을 고칠 때만 쓴다(읽기 전용) */
+  async function knownEmployeeNames(){
+    try {
+      const store = await import('../core/store.js');
+      const all = await store.once('hrSchedules', 'secure/hr/schedules', 0);
+      const names = [];
+      Object.values(all && typeof all === 'object' ? all : {}).forEach(w => {
+        if (w && Array.isArray(w.rows)) w.rows.forEach(r => { if (r && r.name) names.push(r.name); });
+      });
+      return names;
+    } catch (e){ return []; }
+  }
+
+  /* 표 사진 → 격자(hr/table-grid.js) → 칸별 OCR(ocr-engine.recognizeCells) → 해석(schedule-ocr.parseTableCells)
+     실패하거나 표가 아니면 null 을 돌려주고 호출부가 글자 읽기로 되돌아간다. */
+  async function readTablePhoto(pre, eng, socr){
+    if (eng.mockActive()) return { parsed: null, rawText: '' };
+    try {
+      const c2d = pre.canvas.getContext('2d', { willReadFrequently: true });
+      if (!c2d) return { parsed: null, rawText: '' };
+      setOcrNote('표 줄·칸 찾는 중…', true);
+      const pixels = c2d.getImageData(0, 0, pre.width, pre.height);
+      const tg = await import('../hr/table-grid.js');
+      const grid = tg.detectScheduleGrid(pixels);
+      if (!grid.ok) return { parsed: null, rawText: '', why: grid.why };
+      const plan = tg.annotatePlan(pixels, tg.cellPlan(grid)).filter(c => !c.skip);
+      if (!plan.length) return { parsed: null, rawText: '' };
+      /* 기존 근무표에 있던 이름 — 한 글자 오인식을 바로잡는 데만 쓴다 */
+      const knownNames = await knownEmployeeNames();
+      setOcrNote(`${tg.gridLabel(grid)} · 칸 ${plan.length}개 읽는 중…`, true);
+      const res = await eng.recognizeCells(pre.canvas, plan, {
+        onProgress: (p, label) => setOcrNote(`${tg.gridLabel(grid)} · ${label || '칸 읽는 중'}`, true)
+      });
+      const cells = plan.map(c => {
+        const t = res.texts[c.id] || {};
+        return { band: c.band, kind: c.kind, day: c.day, io: c.io, col: c.col, text: t.text || '', conf: t.conf };
+      });
+      const titleText = (res.texts['title'] || {}).text || '';
+      const parsed = socr.parseTableCells({ grid, cells, text: titleText }, { today: todayKst(), engine: eng.engineLabel(), knownNames });
+      return { parsed, rawText: socr.tableCellsText({ grid, cells }), cells: cells.length };
+    } catch (e){
+      return { parsed: null, rawText: '', why: String(e && e.message || e).slice(0, 80) };
+    }
+  }
+
+  async function saveOcrWeek(file, preview, errBox){
+    const [{ mergeWeekUpload }, socr, store] = await Promise.all([
+      import('../hr/schedule-import.js'),
+      import('../hr/schedule-ocr.js'),
+      import('../core/store.js')
+    ]);
+    const week = preview.week;
+    let prev = null;
+    try {
+      const all = await store.once('hrSchedules', 'secure/hr/schedules', 0);
+      if (all && typeof all === 'object' && all[week]) prev = all[week];
+    } catch (e) { /* 읽지 못하면 지금 값 기준으로 저장 */ }
+    const merged = mergeWeekUpload(socr.previewRecord(preview), prev);
+    const record = Object.assign({}, merged.record, {
+      uploadedAt: new Date().toISOString(),
+      uploadedBy: ctx.user.email,
+      sourceFile: file.name,
+      sourceSheet: '이미지 OCR'
+    });
+    try {
+      await securePut('hr/schedules/' + record.week, record);
+    } catch (e){
+      if (errBox) errBox.textContent = '저장하지 못했습니다 · ' + String(e.message || e).slice(0, 90);
+      throw new Error('저장 실패');
+    }
+    invalidate('hrSchedules');
+    await load(record.week);
+    archiveImage(file, record.week);
+    ctx.toast(`근무표에 반영했습니다 · ${weekRange(record.week, record.weekEnd)} · 직원 ${record.rows.length}명 · 주 ${hoursLabel(totalHours(record.rows))}h`, 3600);
+  }
+
+  /* 사진 원본은 설정된 Drive 보관소가 있을 때만 함께 보관한다(엑셀과 같은 경로) */
+  async function archiveImage(file, week){
+    try {
+      const { once } = await import('../core/store.js');
+      const cfg = await once('driveConfig', 'secure/driveConfig', 5 * 60 * 1000);
+      if (!cfg || !cfg.endpoint) return false;
+      await postDrive(cfg, file, [week]);
+      return true;
+    } catch (e){
+      ctx.toast('사진 원본 보관은 실패했습니다 · 근무표 값은 저장됨', 3200);
+      return false;
+    }
+  }
 
   async function previewAndApply(file, parsed, mod){
     const allErrors = [...(parsed.errors || [])];

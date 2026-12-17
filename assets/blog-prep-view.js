@@ -20,7 +20,7 @@ import {
   extOf, buildZip, IMAGE_SLOTS, NAVER_BLOG_URL, ST, ST_LABEL, BLOG_PREP_VERSION,
   PREP_MARK, PREP_STATE_PATH, PREP_MARK_LABEL, applyPrepState, normalizePrepState, prepStateObject,
   blankPrepMark, nextMarkStatus, summarizePrep, statusPostBody, safeStateId, filterPrepItems
-} from './blog-prep.js?v=48-sync1';
+} from './blog-prep.js?v=49-sync1';
 /* ?v=45-sync1 — 앱 버전과 함께 올린다(열려 있는 PR #36 은 v44). 이 화면·규칙 파일만
    브라우저 캐시를 새로 받게 하는 표시. 다음 버전 업 때 ?v=NN 로 정리한다. */
 const SYNC_MIN_MS = 15000;   /* 탭 복귀 재동기화의 최소 간격 */

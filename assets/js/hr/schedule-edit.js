@@ -189,8 +189,8 @@ export function diffRows(prevRows, nextRows){
     if (cellsOf.length || !old){ changed.push({ name: r.name, cells: cellsOf, added: !old }); cells += cellsOf.length; }
   }
   const removed = prev.filter(p => p && p.name && !next.some(r => r && r.name === p.name)).map(p => p.name);
-  const sum = rows => rows.reduce((s, r) => s + (r && Array.isArray(r.days) ? weekMinutes(r.days) : 0), 0);
-  return { changed, cells, removed, hoursFrom: hoursOf(sum(prev)), hoursTo: hoursOf(sum(next)) };
+  /* 합계는 줄에 저장된 시간(표의 시간 열·휴게 차감) 기준 — 고친 줄은 applyDayEdit 이 다시 계산해 둔다 */
+  return { changed, cells, removed, hoursFrom: totalHours(prev), hoursTo: totalHours(next) };
 }
 
 /**
@@ -199,17 +199,22 @@ export function diffRows(prevRows, nextRows){
  */
 export function buildEditedRecord(prev, rows, meta = {}){
   const base = prev && typeof prev === 'object' ? prev : {};
+  const prevRows = Array.isArray(base.rows) ? base.rows : [];
   const kept = (Array.isArray(rows) ? rows : [])
     .filter(r => r && r.name && !isExcludedName(r.name) && !isExcludedName(r.section) && !isExcludedName(r.role))
     .map(r => {
       const days = (Array.isArray(r.days) ? r.days.slice(0, 7) : []).map(v => String(v == null ? '' : v));
       while (days.length < 7) days.push('');
+      /* 요일을 고치지 않은 줄은 저장된 시간(표의 시간 열·휴게 차감)을 그대로 둔다 — 고친 줄만 다시 계산 */
+      const old = prevRows.find(p => p && p.name === String(r.name)) || null;
+      const sameDays = !!old && Array.isArray(old.days) && old.days.slice(0, 7).join('|') === days.join('|');
+      const keepHours = sameDays && old.hours != null && Number.isFinite(Number(old.hours));
       return {
         name: String(r.name),
         role: r.role || '',
         section: r.section || '직원',
         days,
-        hours: weekHours(days),
+        hours: keepHours ? Number(old.hours) : weekHours(days),
         certExpiry: String(r.certExpiry || '')          /* 보건증 만료일은 덮어쓰지 않는다 */
       };
     });
@@ -225,7 +230,12 @@ export function buildEditedRecord(prev, rows, meta = {}){
   return out;
 }
 
-/** 주차 전체 실근무 합계 */
+/** 주차 전체 실근무 합계 — 줄에 저장된 시간(표의 시간 열·휴게 차감)이 있으면 그 값을 합한다 */
 export function totalHours(rows){
-  return hoursOf((Array.isArray(rows) ? rows : []).reduce((s, r) => s + (r && Array.isArray(r.days) ? weekMinutes(r.days) : 0), 0));
+  const minutes = (Array.isArray(rows) ? rows : []).reduce((s, r) => {
+    if (!r) return s;
+    if (r.hours != null && r.hours !== '' && Number.isFinite(Number(r.hours))) return s + Math.round(Number(r.hours) * 60);
+    return s + (Array.isArray(r.days) ? weekMinutes(r.days) : 0);
+  }, 0);
+  return hoursOf(minutes);
 }
